@@ -351,6 +351,181 @@ a {
   cursor: not-allowed;
 }
 
+.piece-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.15rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.piece-meta {
+  margin: 0.15rem 0 0.35rem;
+}
+
+#piece {
+  margin-top: var(--dx-gap);
+}
+
+.piece-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0 -0.15rem;
+  padding: 0.45rem 0.15rem;
+  background: var(--dx-bg, var(--dx-card-solid));
+}
+
+.piece-top h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+#piece-back {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--dx-border);
+  border-radius: var(--dx-radius-sm);
+  background: var(--dx-card-solid);
+  color: var(--dx-text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#piece-count {
+  flex: none;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.tempo-box,
+.line-card {
+  margin-top: 0.75rem;
+}
+
+.tempo-readout {
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-hint {
+  margin-top: 0.25rem;
+}
+
+.tempo-form,
+.line-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.tempo-form label,
+.target-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.tempo-form input,
+.tempo-form select,
+.target-row input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--dx-border);
+  border-radius: var(--dx-radius-sm);
+  background: var(--dx-card-solid);
+  color: var(--dx-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.target-row,
+.tempo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.target-row label {
+  flex: 1 1 8rem;
+}
+
+.tempo-actions button,
+.target-row button,
+.line-status,
+.tempo-delete {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--dx-border);
+  border-radius: var(--dx-radius-sm);
+  background: var(--dx-card-solid);
+  color: var(--dx-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.line-status {
+  width: 100%;
+  font-size: 1rem;
+}
+
+.tempo-save,
+.target-row button {
+  background: var(--dx-accent);
+  color: var(--dx-accent-fg);
+  border-color: transparent;
+}
+
+.line-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: 4px;
+}
+
+.line-bars {
+  font-weight: 600;
+}
+
+.tempo-log {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+
+.tempo-log + .tempo-log {
+  border-top: 1px solid var(--dx-border);
+}
+
 .chips button[aria-pressed="true"] {
   background: var(--dx-accent);
   color: var(--dx-accent-fg);

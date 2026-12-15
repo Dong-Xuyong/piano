@@ -1,6 +1,6 @@
 # Piano writer contract
 
-Write the user's piano practice log into the private GitHub repo `Dong-Xuyong/progress-sync`, file `piano.json`, with the GitHub Contents API. The website reads this file itself. The dashboard does not edit pieces, recordings, or the plan. The Log practice screen writes practice entries only; see "Practice entries" at the end of this file. Brook is the bot writer of every other field.
+Write the user's piano practice log into the private GitHub repo `Dong-Xuyong/progress-sync`, file `piano.json`, with the GitHub Contents API. The website reads this file itself. The dashboard does not edit recordings or the plan. The Log practice screen writes practice entries. The piece screen writes line status, tempo logs, and an edited target BPM. Brook is the bot writer of every other field. See "Practice entries" and "Lines and tempo".
 
 ## File shape
 
@@ -85,4 +85,34 @@ Rules:
 - Converting a legacy day. If a day has `minutes` greater than 0 and no `entries`, the first writer that adds an entry first inserts `{ "id": "ps_legacy", "at": null, "minutes": <old minutes>, "pieceId": null, "pieceTitle": "", "note": "", "source": "legacy", "updatedAt": <now> }`, then appends the new entry. The day-level `note`, `pieces`, `ear`, and `sight` are never changed by this conversion.
 - When Dong tells you the piece for a legacy block, edit `ps_legacy`: set `pieceId` and bump `updatedAt`.
 - On 409, GET again. Union `entries` by `id` per day, and the newer `updatedAt` wins. Recompute `minutes`. For every other key, keep the v1 rule: re-apply only your own change. Then PUT once more. If that PUT also returns 409, stop and report the error.
-- `pieces` (including optional `scorePath`), `recordings`, `plan`, `profile`, and the v1 day fields are still written only by you. The app never writes them.
+- `recordings`, `plan`, `profile`, and the v1 day fields are still written only by you. The app writes line status, `tempoLog`, and an edited `targetBpm`. See "Lines and tempo".
+
+## Lines and tempo (added 2026-12)
+
+A line is one system of the score. Brook writes the list. The site writes the status, the session BPM log, and an edited piece target. Keep the 8-bar `sections` and every existing key. `schemaVersion` stays `2`.
+
+`pieces.<id>.lines` items:
+
+- `n`: line number, from 1.
+- `bars`: bar range, for example `"1-4"`.
+- `image`: `scores/<id>/lines/NN.png` (or webp) in `Dong-Xuyong/progress-sync`. The site loads it with the token, the same way it loads `scorePath`. It does not write `image`.
+- `status`: `not_started`, `in_progress`, or `done`. Start at `not_started`.
+- `updatedAt`: ISO-8601 once the status changes.
+
+On 409, keep `n`, `bars`, and `image` from the file. The newer `updatedAt` wins for `status`.
+
+`pieces.<id>.scoreBpm` is the opening printed metronome mark, a whole number, or omitted when the score has no single mark. Brook writes it. The app shows it and does not write it. Do not copy it over `targetBpm`. Nuvole Bianche is omitted because the score moves from 40 through 78, 80, 84, and 88.
+
+`pieces.<id>.targetBpm` stays the practice target, including a value the timing coach already stored. The app sets `targetBpmUpdatedAt` when Dong edits it. On 409, the newer stamp wins. An unstamped target is left as stored.
+
+`pieces.<id>.tempoLog` is what Dong logged. The app appends. Each item:
+
+- `id`: `tm_` plus 6 characters from `a-z` and `0-9`.
+- `date`: `YYYY-MM-DD`.
+- `bpm`: a whole number from 1 to 400. Never a tempo word.
+- `line`: a line `n`, or `null`.
+- `sectionId`: an 8-bar block id, or `null`. `null` when `line` is set.
+- `updatedAt`: ISO-8601.
+- `deleted`: optional `true`. Never remove a log.
+
+On 409, union `tempoLog` by `id` and the newer `updatedAt` wins. The hint "try latest + 5 BPM, capped at the target" is computed by the site and is not stored. When nothing is logged, the hint starts from the lowest section `targetBpm`.

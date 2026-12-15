@@ -41,26 +41,35 @@ function heatmapDay(heatmap, date) {
 assert.deepStrictEqual(Object.keys(PianoCore).sort(), [
   "SCHEMA_VERSION",
   "addEntry",
+  "addTempoLog",
   "blankStore",
   "dayKey",
   "deleteEntry",
+  "deleteTempoLog",
   "demoDoc",
   "derive",
   "editEntry",
   "entriesForWeek",
   "entryLabel",
+  "imageContentsUrl",
   "isConflict",
+  "lineCounts",
   "liveEntries",
   "mergeEntries",
   "minutesByPiece",
+  "nextLineStatus",
   "normalizeEntries",
+  "normalizeImagePath",
   "normalizeScorePath",
   "pieceChoices",
   "saveWithRetry",
   "schemaVersionOf",
   "scoreContentsUrl",
   "seedDoc",
+  "setLineStatus",
+  "setTargetBpm",
   "shift",
+  "tempoView",
   "todayKey",
   "weekDates"
 ]);
@@ -764,6 +773,123 @@ assert.strictEqual(legacyEdited.sessions["2026-01-10"].entries[0].note, "");
 assert.strictEqual(legacyEdited.sessions["2026-01-10"].entries[0].pieceId, "example-etude");
 assert.strictEqual(legacyEdited.sessions["2026-01-10"].entries[0].pieceTitle, "");
 assert.strictEqual(legacyEdited.sessions["2026-01-10"].minutes, 50);
+
+assert.strictEqual(
+  PianoCore.normalizeImagePath("scores/river-flows-in-you/lines/01.png"),
+  "scores/river-flows-in-you/lines/01.png"
+);
+assert.strictEqual(PianoCore.normalizeImagePath("scores/the-entertainer/lines/02.webp"), "scores/the-entertainer/lines/02.webp");
+assert.strictEqual(PianoCore.normalizeImagePath("scores/a.pdf"), null);
+assert.strictEqual(PianoCore.normalizeImagePath("../scores/a.png"), null);
+assert.strictEqual(
+  PianoCore.imageContentsUrl("Dong-Xuyong/progress-sync", "scores/comptine-d-un-autre-ete/lines/01.png"),
+  "https://api.github.com/repos/Dong-Xuyong/progress-sync/contents/scores/comptine-d-un-autre-ete/lines/01.png"
+);
+
+assert.strictEqual(PianoCore.nextLineStatus("not_started"), "in_progress");
+assert.strictEqual(PianoCore.nextLineStatus("in_progress"), "done");
+assert.strictEqual(PianoCore.nextLineStatus("done"), "not_started");
+assert.deepStrictEqual(PianoCore.lineCounts([
+  { status: "done" },
+  { status: "in_progress" },
+  { status: "not_started" }
+]), { done: 1, total: 3 });
+
+var lineDoc = {
+  version: 1,
+  schemaVersion: 2,
+  owner: "brook",
+  pieces: {
+    river: {
+      title: "River",
+      status: "learning",
+      targetBpm: 66,
+      scoreBpm: 70,
+      sections: [
+        { id: "intro", bars: "1-8", label: "Intro", targetBpm: 60 },
+        { id: "c", bars: "41-48", label: "C", targetBpm: 52 }
+      ],
+      lines: [
+        { n: 1, bars: "1-4", image: "scores/river/lines/01.png", status: "not_started" },
+        { n: 2, bars: "5-8", image: "scores/river/lines/02.png", status: "not_started" }
+      ],
+      tempoLog: []
+    }
+  },
+  sessions: {},
+  recordings: [],
+  plan: { updatedAt: null, next: [], coachNote: "" }
+};
+var derivedLines = PianoCore.derive(lineDoc, TODAY);
+assert.strictEqual(derivedLines.pieces[0].lines.length, 2);
+assert.strictEqual(derivedLines.pieces[0].lines[0].bars, "1-4");
+assert.strictEqual(derivedLines.pieces[0].scoreBpm, 70);
+assert.strictEqual(derivedLines.pieces[0].targetBpm, 66);
+
+var marked = PianoCore.setLineStatus(lineDoc, "river", 1, "in_progress", NOW);
+assert.strictEqual(marked.pieces.river.lines[0].status, "in_progress");
+assert.strictEqual(marked.pieces.river.lines[1].status, "not_started");
+assert.strictEqual(marked.pieces.river.targetBpm, 66, "line status keeps the coach target");
+assert.strictEqual(lineDoc.pieces.river.lines[0].status, "not_started", "setLineStatus does not mutate");
+
+var remoteLines = JSON.parse(JSON.stringify(lineDoc));
+remoteLines.pieces.river.lines[0].status = "done";
+remoteLines.pieces.river.lines[0].updatedAt = NOW2;
+remoteLines.pieces.river.lines.push({
+  n: 3, bars: "9-11", image: "scores/river/lines/03.png", status: "not_started"
+});
+var mergedLines = PianoCore.mergeEntries(marked, remoteLines);
+assert.strictEqual(mergedLines.pieces.river.lines.length, 3, "remote line list stays");
+assert.strictEqual(mergedLines.pieces.river.lines[0].status, "done", "newer remote status wins");
+assert.strictEqual(mergedLines.pieces.river.lines[0].bars, "1-4");
+marked.pieces.river.lines[0].updatedAt = "2026-02-01T00:00:00.000Z";
+var localNewer = PianoCore.mergeEntries(marked, remoteLines);
+assert.strictEqual(localNewer.pieces.river.lines[0].status, "in_progress", "newer local status wins");
+assert.strictEqual(localNewer.pieces.river.targetBpm, 66, "coach target stays without an edit stamp");
+
+var targeted = PianoCore.setTargetBpm(lineDoc, "river", 70, NOW);
+assert.strictEqual(targeted.pieces.river.targetBpm, 70);
+assert.strictEqual(targeted.pieces.river.targetBpmUpdatedAt, NOW);
+var keptTarget = PianoCore.mergeEntries(targeted, remoteLines);
+assert.strictEqual(keptTarget.pieces.river.targetBpm, 70, "edited target beats an unstamped remote");
+
+var loggedTempo = PianoCore.addTempoLog(lineDoc, "river", {
+  id: "tm_aa1111",
+  date: "2026-12-15",
+  bpm: 60,
+  line: 1
+}, NOW);
+assert.strictEqual(loggedTempo.pieces.river.tempoLog[0].bpm, 60);
+assert.strictEqual(loggedTempo.pieces.river.tempoLog[0].line, 1);
+assert.strictEqual(loggedTempo.pieces.river.tempoLog[0].sectionId, null);
+var blocked = PianoCore.addTempoLog(loggedTempo, "river", {
+  date: "2026-12-15",
+  bpm: 52,
+  sectionId: "c"
+}, NOW2);
+assert.strictEqual(blocked.pieces.river.tempoLog[1].sectionId, "c");
+assert.strictEqual(blocked.pieces.river.tempoLog[1].line, null);
+var view = PianoCore.tempoView(blocked.pieces.river);
+assert.strictEqual(view.latest, 52);
+assert.strictEqual(view.target, 66);
+assert.strictEqual(view.percent, 79);
+assert.strictEqual(view.next, 57, "plus 5, still under the target");
+var near = PianoCore.tempoView({ targetBpm: 70, tempoLog: [{ id: "tm_bb2222", date: "2026-12-15", bpm: 68, line: null, sectionId: null, updatedAt: NOW }] });
+assert.strictEqual(near.next, 70, "step is capped at the target");
+var fresh = PianoCore.tempoView(lineDoc.pieces.river);
+assert.strictEqual(fresh.latest, null);
+assert.strictEqual(fresh.start, 52, "coach section target is the starting hint");
+assert.strictEqual(fresh.next, null);
+
+var remoteTempo = JSON.parse(JSON.stringify(lineDoc));
+remoteTempo.pieces.river.tempoLog = [{
+  id: "tm_cc3333", date: "2026-12-14", bpm: 48, line: null, sectionId: null, updatedAt: NOW
+}];
+var unionTempo = PianoCore.mergeEntries(blocked, remoteTempo);
+var tempoIds = unionTempo.pieces.river.tempoLog.map(function (row) { return row.id; });
+assert.ok(tempoIds.indexOf("tm_aa1111") !== -1);
+assert.ok(tempoIds.indexOf("tm_cc3333") !== -1);
+assert.strictEqual(unionTempo.pieces.river.targetBpm, 66);
 
 function runConflictWalk() {
   var fs = require("fs");
