@@ -164,7 +164,7 @@
     var src = asObject(raw);
     if (!src) return null;
     var id = idKey(src.id);
-    return {
+    var section = {
       id: id === null ? "" : id,
       bars: typeof src.bars === "string" ? src.bars : (isFiniteNumber(src.bars) ? String(src.bars) : ""),
       label: typeof src.label === "string" ? src.label : "",
@@ -172,6 +172,10 @@
       latest: null,
       history: []
     };
+    if (typeof src.timeSignature === "string" && src.timeSignature) section.timeSignature = src.timeSignature;
+    if (typeof src.beatUnit === "string" && src.beatUnit) section.beatUnit = src.beatUnit;
+    if (isFiniteNumber(src.beatsPerBar) && src.beatsPerBar > 0) section.beatsPerBar = src.beatsPerBar;
+    return section;
   }
 
   // Optional sheet. A path Brook stored under scores/ in progress-sync, or null.
@@ -262,6 +266,7 @@
         updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : ""
       };
       if (src.deleted === true) row.deleted = true;
+      if (src.source === "audio") row.source = "audio";
       out.push(row);
     }
     return out;
@@ -295,7 +300,7 @@
       var section = normalizeSection(rawSections[i]);
       if (section) sections.push(section);
     }
-    return {
+    var piece = {
       id: id,
       title: typeof src.title === "string" ? src.title : "",
       composer: typeof src.composer === "string" ? src.composer : "",
@@ -307,6 +312,10 @@
       lines: normalizeLines(src.lines),
       tempoLog: normalizeTempoLog(src.tempoLog)
     };
+    if (typeof src.timeSignature === "string" && src.timeSignature) piece.timeSignature = src.timeSignature;
+    if (typeof src.beatUnit === "string" && src.beatUnit) piece.beatUnit = src.beatUnit;
+    if (isFiniteNumber(src.beatsPerBar) && src.beatsPerBar > 0) piece.beatsPerBar = src.beatsPerBar;
+    return piece;
   }
 
   function comparePieces(a, b) {
@@ -800,6 +809,37 @@
     return dayKey(d);
   }
 
+  // Local Lisbon time with a numeric offset and no Z, for audio take stamps.
+  function lisbonStamp(date) {
+    var d = date instanceof Date ? date : new Date();
+    var map = { year: "0000", month: "01", day: "01", hour: "00", minute: "00", second: "00" };
+    try {
+      var parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/Lisbon",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23"
+      }).formatToParts(d);
+      var i;
+      for (i = 0; i < parts.length; i++) {
+        if (own(map, parts[i].type)) map[parts[i].type] = parts[i].value;
+      }
+    } catch (err) {
+      return dayKey(d) + "T00:00:00+00:00";
+    }
+    if (map.hour === "24") map.hour = "00";
+    var asUtc = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute, +map.second);
+    var offsetMin = Math.round((asUtc - d.getTime()) / 60000);
+    if (!isFinite(offsetMin) || Math.abs(offsetMin) > 14 * 60) offsetMin = 0;
+    var sign = offsetMin >= 0 ? "+" : "-";
+    var abs = Math.abs(offsetMin);
+    return map.year + "-" + map.month + "-" + map.day + "T" + map.hour + ":" + map.minute + ":" + map.second + sign + pad2(Math.floor(abs / 60)) + ":" + pad2(abs % 60);
+  }
+
   function weekDates(key) {
     if (!isDayKey(key)) return [];
     var start = mondayOf(key);
@@ -1219,14 +1259,16 @@
       }
     }
     var id = tempoIdOk(partial.id) && !collectTempoIds(next)[partial.id] ? partial.id : freshTempoId(next);
-    piece.tempoLog.push({
+    var tempoRow = {
       id: id,
       date: partial.date,
       bpm: bpm,
       line: line,
       sectionId: sectionId,
       updatedAt: nowIso
-    });
+    };
+    if (partial.source === "audio") tempoRow.source = "audio";
+    piece.tempoLog.push(tempoRow);
     touchHeader(next, nowIso);
     return next;
   }
@@ -1248,6 +1290,141 @@
     if (!found) return next;
     touchHeader(next, nowIso);
     return next;
+  }
+
+  function recordingIdOk(id) {
+    return typeof id === "string" && /^rc_[a-z0-9]{6}$/.test(id);
+  }
+
+  function collectRecordingIds(doc) {
+    var used = Object.create(null);
+    var rows = doc && Array.isArray(doc.recordings) ? doc.recordings : [];
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      if (rows[i] && typeof rows[i].id === "string") used[rows[i].id] = true;
+    }
+    return used;
+  }
+
+  function freshRecordingId(doc) {
+    var used = collectRecordingIds(doc);
+    var n;
+    var c;
+    var id;
+    for (n = 0; n < 32; n++) {
+      id = "rc_";
+      for (c = 0; c < 6; c++) id += ID_ALPHABET.charAt(Math.floor(Math.random() * ID_ALPHABET.length));
+      if (!used[id]) return id;
+    }
+    return "rc_zzzzzz";
+  }
+
+  function barNumberOk(value) {
+    if (typeof value !== "number" || !isFinite(value)) return null;
+    var n = Math.round(value);
+    if (n < 1 || n > 10000 || Math.abs(value - n) > 1e-6) return null;
+    return n;
+  }
+
+  function sanitizeAudioBars(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    var i;
+    for (i = 0; i < raw.length; i++) {
+      var row = asObject(raw[i]);
+      if (!row) continue;
+      var bar = barNumberOk(row.bar);
+      if (bar === null) continue;
+      var verdict = row.verdict === "ok" || row.verdict === "warn" || row.verdict === "bad" || row.verdict === "none" ? row.verdict : "none";
+      out.push({
+        bar: bar,
+        bpm: finiteOrNull(row.bpm),
+        verdict: verdict,
+        direction: row.direction === "rushing" || row.direction === "dragging" ? row.direction : null,
+        offsetMs: finiteOrNull(row.offsetMs),
+        steadiness: finiteOrNull(row.steadiness)
+      });
+    }
+    return out;
+  }
+
+  function plusMs(iso, ms) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return iso;
+    return new Date(t + ms).toISOString();
+  }
+
+  // Append one audio take. Audio stays on the device. This stores the summary
+  // and writes each detected BPM into tempoLog with source "audio".
+  function appendAudioTake(doc, take, nowIso) {
+    var partial = asObject(take);
+    if (!partial) throw new Error("Bad take");
+    var next = cloneDoc(doc);
+    if (!Array.isArray(next.recordings)) next.recordings = [];
+    var pieceId = typeof partial.pieceId === "string" ? partial.pieceId : "";
+    var id = recordingIdOk(partial.id) && !collectRecordingIds(next)[partial.id] ? partial.id : freshRecordingId(next);
+    var entry = {
+      id: id,
+      pieceId: pieceId,
+      sectionId: typeof partial.sectionId === "string" && partial.sectionId ? partial.sectionId : null,
+      at: typeof partial.at === "string" && partial.at ? partial.at : lisbonStamp(new Date()),
+      source: partial.source === "upload" ? "upload" : "mic",
+      targetBpm: finiteOrNull(partial.targetBpm),
+      playedBpm: finiteOrNull(partial.playedBpm),
+      beatUnit: typeof partial.beatUnit === "string" ? partial.beatUnit : "",
+      steadiness: finiteOrNull(partial.steadiness),
+      cleanHold: partial.cleanHold === true,
+      bars: sanitizeAudioBars(partial.bars),
+      updatedAt: nowIso
+    };
+    next.recordings.push(entry);
+    var logs = Array.isArray(partial.logs) ? partial.logs : [];
+    var i;
+    for (i = 0; i < logs.length; i++) {
+      var log = asObject(logs[i]);
+      if (!log) continue;
+      var stamp = i === logs.length - 1 && logs.length > 1 ? plusMs(nowIso, 1) : nowIso;
+      try {
+        next = addTempoLog(next, pieceId, {
+          date: log.date,
+          bpm: log.bpm,
+          line: log.line,
+          sectionId: log.sectionId,
+          source: "audio"
+        }, stamp);
+      } catch (err) {}
+    }
+    touchHeader(next, nowIso);
+    return next;
+  }
+
+  function mergeRecordingLists(localRows, remoteRows) {
+    var remote = Array.isArray(remoteRows) ? remoteRows : [];
+    var local = Array.isArray(localRows) ? localRows : [];
+    var localById = Object.create(null);
+    var i;
+    for (i = 0; i < local.length; i++) {
+      var lid = local[i] && typeof local[i].id === "string" ? local[i].id : "";
+      if (lid) localById[lid] = local[i];
+    }
+    var out = [];
+    var seen = Object.create(null);
+    for (i = 0; i < remote.length; i++) {
+      var row = remote[i];
+      if (!row || typeof row !== "object") continue;
+      var rid = typeof row.id === "string" ? row.id : "";
+      var chosen = row;
+      if (rid && localById[rid] && stampNewer(localById[rid].updatedAt, row.updatedAt)) chosen = localById[rid];
+      out.push(JSON.parse(JSON.stringify(chosen)));
+      if (rid) seen[rid] = true;
+    }
+    for (i = 0; i < local.length; i++) {
+      var id = local[i] && typeof local[i].id === "string" ? local[i].id : "";
+      if (!id || seen[id]) continue;
+      out.push(JSON.parse(JSON.stringify(local[i])));
+      seen[id] = true;
+    }
+    return out;
   }
 
   function stampNewer(localStamp, remoteStamp) {
@@ -1371,6 +1548,9 @@
       day.updatedAt = newerStamp(lDay.updatedAt, rDay.updatedAt);
     }
     mergePiecePractice(local, result);
+    if (Array.isArray(local && local.recordings) || Array.isArray(result.recordings)) {
+      result.recordings = mergeRecordingLists(local && local.recordings, result.recordings);
+    }
     if (!own(result, "version")) result.version = 1;
     var maxVersion = Math.max(schemaOf(local), schemaOf(remote));
     result.schemaVersion = maxVersion > SCHEMA_VERSION ? maxVersion : Math.max(maxVersion, SCHEMA_VERSION);
@@ -1625,6 +1805,8 @@
     setTargetBpm: setTargetBpm,
     addTempoLog: addTempoLog,
     deleteTempoLog: deleteTempoLog,
+    appendAudioTake: appendAudioTake,
+    lisbonStamp: lisbonStamp,
     normalizeEntries: normalizeEntries,
     normalizeScorePath: normalizeScorePath,
     liveEntries: liveEntries,

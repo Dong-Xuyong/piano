@@ -3,8 +3,9 @@
  * The dashboard renders PianoCore.derive(). #/log writes practice entries
  * through GhSync (piano.json): sessions[date].entries, that day's minutes
  * and updatedAt, and the top-level updatedAt, schemaVersion, and owner.
- * Minutes stay the sum of the live entries. Every other field is merged
- * from the remote file and is not edited here.
+ * Minutes stay the sum of the live entries. The piece screen also writes
+ * line status, tempo logs, an edited target, and audio-take summaries.
+ * Every other field is merged from the remote file.
  */
 (function () {
   "use strict";
@@ -597,23 +598,29 @@
     while (root.firstChild) root.removeChild(root.firstChild);
     var id = pieceIdFromHash();
     if (!id) {
+      if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
       if (heading) heading.textContent = "Piece";
       if (count) count.textContent = "";
       return;
     }
     var piece = findDerivedPiece(pieces, id);
     if (!piece) {
+      if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
       if (heading) heading.textContent = "Piece";
       if (count) count.textContent = "";
       root.appendChild(muted("That piece is not in the log."));
       return;
     }
+    if (window.AudioUi && AudioUi.sync) AudioUi.sync(piece);
     if (heading) heading.textContent = piece.title || id;
     var counts = PianoCore.lineCounts(piece.lines);
     if (count) count.textContent = counts.total ? counts.done + "/" + counts.total : "";
     root.appendChild(renderTempo(piece));
     var sheet = sheetMusicButton(piece);
     if (sheet) root.appendChild(sheet);
+    if (window.AudioUi && typeof AudioUi.launchCard === "function") {
+      root.appendChild(AudioUi.launchCard(piece));
+    }
     var lines = asArray(piece.lines);
     if (!lines.length) {
       root.appendChild(muted("No lines for this piece."));
@@ -738,6 +745,10 @@
     var bars = el("p", "line-bars");
     bars.textContent = "Bars " + (line.bars || String(line.n));
     card.appendChild(bars);
+    if (window.AudioUi && typeof AudioUi.markForLine === "function") {
+      var mark = AudioUi.markForLine(piece, line);
+      if (mark) card.appendChild(mark);
+    }
     card.appendChild(lineImage(line.image, "Bars " + (line.bars || line.n)));
     var button = document.createElement("button");
     button.type = "button";
@@ -1599,6 +1610,17 @@
   function boot() {
     bindLog();
     bindPiece();
+    if (window.AudioUi && typeof AudioUi.install === "function") {
+      AudioUi.install({
+        getDoc: function () { return state.doc; },
+        setDoc: function (doc) { state.doc = doc; },
+        canSave: function () { return !state.demo && !state.readOnly && !!state.doc && hasToken(); },
+        isDemo: function () { return !!state.demo; },
+        markDirty: markDirty,
+        paint: paint,
+        today: today
+      });
+    }
     window.addEventListener("hashchange", function () {
       if (state.doc && typeof PianoCore !== "undefined" && PianoCore.derive) paint();
       else route();
