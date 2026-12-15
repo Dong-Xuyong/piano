@@ -42,6 +42,7 @@ assert.deepStrictEqual(Object.keys(PianoCore).sort(), [
   "SCHEMA_VERSION",
   "addEntry",
   "addTempoLog",
+  "appendAudioTake",
   "blankStore",
   "dayKey",
   "deleteEntry",
@@ -54,6 +55,7 @@ assert.deepStrictEqual(Object.keys(PianoCore).sort(), [
   "imageContentsUrl",
   "isConflict",
   "lineCounts",
+  "lisbonStamp",
   "liveEntries",
   "mergeEntries",
   "minutesByPiece",
@@ -890,6 +892,77 @@ var tempoIds = unionTempo.pieces.river.tempoLog.map(function (row) { return row.
 assert.ok(tempoIds.indexOf("tm_aa1111") !== -1);
 assert.ok(tempoIds.indexOf("tm_cc3333") !== -1);
 assert.strictEqual(unionTempo.pieces.river.targetBpm, 66);
+
+var winter = PianoCore.lisbonStamp(new Date("2026-12-15T23:13:00.000Z"));
+assert.strictEqual(winter, "2026-12-15T23:13:00+00:00");
+assert.ok(winter.indexOf("Z") === -1);
+var summer = PianoCore.lisbonStamp(new Date("2026-07-15T12:00:00.000Z"));
+assert.strictEqual(summer, "2026-07-15T13:00:00+01:00");
+
+var audioDoc = PianoCore.appendAudioTake(lineDoc, {
+  id: "rc_aa1111",
+  pieceId: "river",
+  sectionId: "intro",
+  at: "2026-12-15T23:13:00+00:00",
+  source: "mic",
+  targetBpm: 60,
+  playedBpm: 58.5,
+  beatUnit: "quarter",
+  steadiness: 88,
+  cleanHold: true,
+  bars: [
+    { bar: 1, bpm: 58, verdict: "ok", direction: "dragging", offsetMs: -12, steadiness: 90 },
+    { bar: 2, bpm: 59, verdict: "ok", direction: null, offsetMs: null, steadiness: 86 },
+    { bar: 0, bpm: 10, verdict: "bad" }
+  ],
+  logs: [
+    { date: "2026-12-15", bpm: 58, line: 1 },
+    { date: "2026-12-15", bpm: 59, sectionId: "intro" }
+  ]
+}, NOW);
+assert.strictEqual(lineDoc.recordings.length, 0, "appendAudioTake does not mutate");
+assert.strictEqual(audioDoc.recordings.length, 1);
+assert.strictEqual(audioDoc.recordings[0].id, "rc_aa1111");
+assert.strictEqual(audioDoc.recordings[0].source, "mic");
+assert.strictEqual(audioDoc.recordings[0].playedBpm, 58.5);
+assert.strictEqual(audioDoc.recordings[0].cleanHold, true);
+assert.strictEqual(audioDoc.recordings[0].bars.length, 2);
+assert.strictEqual(audioDoc.recordings[0].at.indexOf("Z"), -1);
+assert.strictEqual(audioDoc.pieces.river.tempoLog.length, 2);
+assert.strictEqual(audioDoc.pieces.river.tempoLog[0].source, "audio");
+assert.strictEqual(audioDoc.pieces.river.tempoLog[0].line, 1);
+assert.strictEqual(audioDoc.pieces.river.tempoLog[0].sectionId, null);
+assert.strictEqual(audioDoc.pieces.river.tempoLog[1].sectionId, "intro");
+assert.strictEqual(audioDoc.pieces.river.tempoLog[1].line, null);
+assert.ok(audioDoc.pieces.river.tempoLog[1].updatedAt > audioDoc.pieces.river.tempoLog[0].updatedAt);
+var derivedAudio = PianoCore.derive(audioDoc, "2026-12-15");
+assert.strictEqual(derivedAudio.pieces[0].tempoLog[0].source, "audio");
+assert.strictEqual(derivedAudio.pieces[0].sections[0].beatUnit, undefined);
+var withMeter = PianoCore.derive({
+  pieces: {
+    river: {
+      title: "River",
+      beatUnit: "quarter",
+      timeSignature: "4/4",
+      sections: [{ id: "intro", bars: "1-8", label: "Intro", targetBpm: 60, beatUnit: "eighth" }]
+    }
+  }
+}, TODAY);
+assert.strictEqual(withMeter.pieces[0].beatUnit, "quarter");
+assert.strictEqual(withMeter.pieces[0].timeSignature, "4/4");
+assert.strictEqual(withMeter.pieces[0].sections[0].beatUnit, "eighth");
+
+var remoteAudio = JSON.parse(JSON.stringify(lineDoc));
+remoteAudio.recordings = [
+  { date: "2026-10-01", pieceId: "river", sectionId: "intro", bpm: 60, url: "https://example.test/a", note: "keep" }
+];
+var mergedAudio = PianoCore.mergeEntries(audioDoc, remoteAudio);
+assert.strictEqual(mergedAudio.recordings.length, 2);
+assert.strictEqual(mergedAudio.recordings[0].note, "keep");
+assert.strictEqual(mergedAudio.recordings[1].id, "rc_aa1111");
+assert.strictEqual(mergedAudio.pieces.river.tempoLog[0].source, "audio");
+var again = PianoCore.mergeEntries(mergedAudio, remoteAudio);
+assert.strictEqual(again.recordings.filter(function (row) { return row.id === "rc_aa1111"; }).length, 1);
 
 function runConflictWalk() {
   var fs = require("fs");

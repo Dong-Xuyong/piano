@@ -1,6 +1,6 @@
 # Piano writer contract
 
-Write the user's piano practice log into the private GitHub repo `Dong-Xuyong/progress-sync`, file `piano.json`, with the GitHub Contents API. The website reads this file itself. The dashboard does not edit recordings or the plan. The Log practice screen writes practice entries. The piece screen writes line status, tempo logs, and an edited target BPM. Brook is the bot writer of every other field. See "Practice entries" and "Lines and tempo".
+Write the user's piano practice log into the private GitHub repo `Dong-Xuyong/progress-sync`, file `piano.json`, with the GitHub Contents API. The website reads this file itself. The dashboard does not edit the plan. The Log practice screen writes practice entries. The piece screen writes line status, tempo logs, an edited target BPM, and audio-take summaries. Brook is the bot writer of every other field. See "Practice entries", "Lines and tempo", and "Audio takes".
 
 ## File shape
 
@@ -48,7 +48,7 @@ Version 1. This is the starting file. Do not invent a weekly goal, a tempo, a se
 - `cleanBpm` is the fastest tempo the user played that section cleanly. `hands` is exactly `left`, `right`, or `together`.
 - `ear` and `sight` numbers come from the user reporting an app score (Tenuto, musictheory.net, Perfect Ear, Sight Reading Factory, or whatever they used). Never invent scores. `correct` and `total` are integers, `total` > 0. Leave the array empty when the user reported no score.
 - `note` is a string. Use the user's words. Use `""` when they gave none. Do not put the coach plan in `note`.
-- `recordings` items: `{ "date": YYYY-MM-DD, "pieceId", "sectionId", "bpm": number or null, "url": string, "note": string }`. Append. Do not delete old recordings.
+- `recordings` items: `{ "date": YYYY-MM-DD, "pieceId", "sectionId", "bpm": number or null, "url": string, "note": string }`. Append. Do not delete old recordings. Measured takes use a second row shape in the same array; see "Audio takes". Do not put audio bytes in this file.
 - `plan`: `{ "updatedAt": ISO-8601 UTC or null, "next": array of exactly 3 short task strings, "coachNote": one sentence }`. Rewrite `plan.next` and `coachNote` whenever you log a session, from the data, not from guesses about tempos the user has not given.
 - The user practices irregularly, about early-intermediate, currently learning River Flows in You (Yiruma). They use apps that give scores and tell you the score. Priorities: ear training, sheet reading, tempo. The site computes insights. You only store facts and the next-session plan.
 
@@ -85,7 +85,7 @@ Rules:
 - Converting a legacy day. If a day has `minutes` greater than 0 and no `entries`, the first writer that adds an entry first inserts `{ "id": "ps_legacy", "at": null, "minutes": <old minutes>, "pieceId": null, "pieceTitle": "", "note": "", "source": "legacy", "updatedAt": <now> }`, then appends the new entry. The day-level `note`, `pieces`, `ear`, and `sight` are never changed by this conversion.
 - When Dong tells you the piece for a legacy block, edit `ps_legacy`: set `pieceId` and bump `updatedAt`.
 - On 409, GET again. Union `entries` by `id` per day, and the newer `updatedAt` wins. Recompute `minutes`. For every other key, keep the v1 rule: re-apply only your own change. Then PUT once more. If that PUT also returns 409, stop and report the error.
-- `recordings`, `plan`, `profile`, and the v1 day fields are still written only by you. The app writes line status, `tempoLog`, and an edited `targetBpm`. See "Lines and tempo".
+- `plan`, `profile`, and the v1 day fields are still written only by you. The app writes line status, `tempoLog`, an edited `targetBpm`, and audio-take rows in `recordings`. See "Lines and tempo" and "Audio takes". Legacy recording rows with a `url` stay yours.
 
 ## Lines and tempo (added 2026-12)
 
@@ -114,5 +114,35 @@ On 409, keep `n`, `bars`, and `image` from the file. The newer `updatedAt` wins 
 - `sectionId`: an 8-bar block id, or `null`. `null` when `line` is set.
 - `updatedAt`: ISO-8601.
 - `deleted`: optional `true`. Never remove a log.
+- `source`: optional. `"audio"` when the BPM was measured from a take. Omit it for a BPM Dong typed. Extra keys are kept.
 
 On 409, union `tempoLog` by `id` and the newer `updatedAt` wins. The hint "try latest + 5 BPM, capped at the target" is computed by the site and is not stored. When nothing is logged, the hint starts from the lowest section `targetBpm`.
+
+Optional meter, on a piece or a section. Omit both until someone sets them. The site's `audio-rules.js` table is the default.
+
+- `timeSignature`: a string such as `"4/4"` or `"2/4"`.
+- `beatUnit`: `"quarter"` or `"dotted-quarter"` (also `"half"`, `"eighth"`, `"dotted-eighth"`, `"dotted-half"`, `"sixteenth"`, `"whole"`).
+- `beatsPerBar`: a number. Set it when the counted pulse does not divide the written metre evenly. Nuvole Bianche and Comptine count four dotted-quarter beats in a 4/4 bar, including Nuvole bars 1–4 written at quarter = 40.
+
+## Audio takes (added 2026-12)
+
+The piece screen can record the microphone or decode an uploaded WAV or MP3. It does not store the audio in git or in `piano.json`. The last few takes stay in IndexedDB on that device only.
+
+`recordings` stays one array. Old rows `{ "date", "pieceId", "sectionId", "bpm", "url", "note" }` stay valid. Append; do not delete or rewrite them. A measured take is a different row, added by the app:
+
+- `id`: `rc_` plus 6 characters from `a-z` and `0-9`.
+- `pieceId`: a key in `pieces`.
+- `sectionId`: a section id, or `null` when the take is not tagged to a section.
+- `at`: Lisbon local time with a numeric offset and no `Z`, for example `2026-12-15T23:13:00+00:00`.
+- `source`: `"mic"` or `"upload"`.
+- `targetBpm`: the section target used for the take, a number or `null`.
+- `playedBpm`: the measured tempo in the beat unit, a number or `null`.
+- `beatUnit`: the unit the BPM is in, for example `"quarter"` or `"dotted-quarter"`.
+- `steadiness`: 0–100, or `null`.
+- `cleanHold`: `true` or `false`. True when at least 80% of scored bars are on tempo and the average steadiness is at least 75.
+- `bars`: `{ "bar", "bpm", "verdict", "direction", "offsetMs", "steadiness" }`. `verdict` is `"ok"`, `"warn"`, `"bad"`, or `"none"`. `direction` is `"rushing"`, `"dragging"`, or `null`. `offsetMs` is early when negative, and `null` when the section does not use a fixed grid.
+- `updatedAt`: ISO-8601. The app sets it so a 409 can tell which copy is newer.
+
+On 409, keep every legacy row. Union rows that have an `id`; the newer `updatedAt` wins. The same take also appends one `tempoLog` row per overlapping line, then one row for the section, each with `source: "audio"`. The section row is stamped latest so the tempo hint uses the take's overall BPM.
+
+Tom: mirror this section in `Dong-Xuyong/progress-sync` if that repo keeps its own copy of the contract. The piano repo is the copy the site follows. No audio files belong in `progress-sync`.
