@@ -193,8 +193,92 @@
     return parts.join("/");
   }
 
+  // A cropped system under scores/, png or webp. Same path rules as a score PDF.
+  function normalizeImagePath(value) {
+    if (typeof value !== "string") return null;
+    var path = value.replace(/^\s+|\s+$/g, "");
+    if (!path || path.length > 240) return null;
+    if (/[\u0000-\u001f\u007f\\]/.test(path)) return null;
+    if (path.charAt(0) === "/" || path.indexOf("://") !== -1) return null;
+    var parts = path.split("/");
+    if (parts.length < 2 || parts[0] !== "scores") return null;
+    var i;
+    for (i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (!part || part === "." || part === "..") return null;
+      if (part.indexOf("?") !== -1 || part.indexOf("#") !== -1 || part.indexOf("%") !== -1) return null;
+    }
+    if (!/\.(png|webp|jpe?g)$/i.test(parts[parts.length - 1])) return null;
+    return parts.join("/");
+  }
+
+  function positiveIntOrNull(value) {
+    if (typeof value !== "number" || !isFinite(value)) return null;
+    var n = Math.round(value);
+    if (n < 1 || n > 400 || Math.abs(value - n) > 1e-6) return null;
+    return n;
+  }
+
+  var LINE_STATUSES = { not_started: 1, in_progress: 1, done: 1 };
+
+  function normalizeLines(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var src = asObject(raw[i]);
+      if (!src) continue;
+      var n = positiveIntOrNull(src.n);
+      if (n === null) continue;
+      var image = normalizeImagePath(src.image);
+      if (!image) continue;
+      var status = LINE_STATUSES[src.status] ? src.status : "not_started";
+      var line = {
+        n: n,
+        bars: typeof src.bars === "string" ? src.bars : "",
+        image: image,
+        status: status
+      };
+      if (typeof src.updatedAt === "string" && src.updatedAt) line.updatedAt = src.updatedAt;
+      out.push(line);
+    }
+    out.sort(function (a, b) { return a.n - b.n; });
+    return out;
+  }
+
+  function normalizeTempoLog(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var src = asObject(raw[i]);
+      if (!src || typeof src.id !== "string" || !/^tm_[a-z0-9]{6}$/.test(src.id)) continue;
+      var bpm = positiveIntOrNull(src.bpm);
+      if (bpm === null || !isDayKey(src.date)) continue;
+      var row = {
+        id: src.id,
+        date: src.date,
+        bpm: bpm,
+        line: positiveIntOrNull(src.line),
+        sectionId: typeof src.sectionId === "string" && src.sectionId ? src.sectionId : null,
+        updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : ""
+      };
+      if (src.deleted === true) row.deleted = true;
+      out.push(row);
+    }
+    return out;
+  }
+
   function scoreContentsUrl(repo, scorePath) {
     var path = normalizeScorePath(scorePath);
+    if (!path) return null;
+    if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return null;
+    var encoded = path.split("/").map(function (part) {
+      return encodeURIComponent(part);
+    }).join("/");
+    return "https://api.github.com/repos/" + repo + "/contents/" + encoded;
+  }
+
+  function imageContentsUrl(repo, imagePath) {
+    var path = normalizeImagePath(imagePath);
     if (!path) return null;
     if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return null;
     var encoded = path.split("/").map(function (part) {
@@ -217,8 +301,11 @@
       composer: typeof src.composer === "string" ? src.composer : "",
       status: typeof src.status === "string" ? src.status : "",
       targetBpm: finiteOrNull(src.targetBpm),
+      scoreBpm: positiveIntOrNull(src.scoreBpm),
       scorePath: normalizeScorePath(src.scorePath),
-      sections: sections
+      sections: sections,
+      lines: normalizeLines(src.lines),
+      tempoLog: normalizeTempoLog(src.tempoLog)
     };
   }
 
@@ -970,6 +1057,279 @@
     return null;
   }
 
+  function nextLineStatus(status) {
+    if (status === "not_started") return "in_progress";
+    if (status === "in_progress") return "done";
+    return "not_started";
+  }
+
+  function lineCounts(lines) {
+    var list = Array.isArray(lines) ? lines : [];
+    var done = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].status === "done") done += 1;
+    }
+    return { done: done, total: list.length };
+  }
+
+  function liveTempoLogs(raw) {
+    var rows = normalizeTempoLog(raw);
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].deleted !== true) out.push(rows[i]);
+    }
+    out.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? -1 : 1;
+      if (a.id === b.id) return 0;
+      return a.id < b.id ? -1 : 1;
+    });
+    return out;
+  }
+
+  function lowestSectionTarget(piece) {
+    var best = null;
+    var sections = piece && Array.isArray(piece.sections) ? piece.sections : [];
+    for (var i = 0; i < sections.length; i++) {
+      var n = positiveIntOrNull(sections[i] && sections[i].targetBpm);
+      if (n === null) continue;
+      if (best === null || n < best) best = n;
+    }
+    return best;
+  }
+
+  // latest logged BPM against the piece target. Next step is +5, capped at the target.
+  function tempoView(piece, tempoLog) {
+    var src = piece && typeof piece === "object" ? piece : {};
+    var target = positiveIntOrNull(src.targetBpm);
+    var points = liveTempoLogs(tempoLog !== undefined ? tempoLog : src.tempoLog);
+    var latest = points.length ? points[points.length - 1].bpm : null;
+    var percent = null;
+    if (latest !== null && target !== null && target > 0) {
+      percent = Math.round((latest / target) * 100);
+    }
+    var next = null;
+    if (latest !== null && target !== null && latest < target) {
+      next = latest + 5;
+      if (next > target) next = target;
+    }
+    var start = null;
+    if (latest === null) {
+      start = lowestSectionTarget(src);
+      if (start === null) start = target;
+      else if (target !== null && start > target) start = target;
+    }
+    return {
+      latest: latest,
+      target: target,
+      percent: percent,
+      next: next,
+      start: start,
+      points: points.map(function (row) {
+        return { date: row.date, bpm: row.bpm, id: row.id };
+      })
+    };
+  }
+
+  function pieceMap(doc) {
+    var pieces = doc && doc.pieces;
+    if (!pieces || typeof pieces !== "object" || Array.isArray(pieces)) return null;
+    return pieces;
+  }
+
+  function findLine(lines, n) {
+    if (!Array.isArray(lines)) return null;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i] && lines[i].n === n) return lines[i];
+    }
+    return null;
+  }
+
+  function setLineStatus(doc, pieceId, n, status, nowIso) {
+    if (!LINE_STATUSES[status]) throw new Error("Bad line status");
+    var next = cloneDoc(doc);
+    var piece = pieceMap(next) && asObject(next.pieces[pieceId]);
+    var line = piece && findLine(piece.lines, n);
+    if (!line) return next;
+    line.status = status;
+    line.updatedAt = nowIso;
+    touchHeader(next, nowIso);
+    return next;
+  }
+
+  function setTargetBpm(doc, pieceId, bpm, nowIso) {
+    var value = positiveIntOrNull(bpm);
+    if (value === null) throw new Error("BPM must be a whole number from 1 to 400");
+    var next = cloneDoc(doc);
+    var piece = pieceMap(next) && asObject(next.pieces[pieceId]);
+    if (!piece) return next;
+    piece.targetBpm = value;
+    piece.targetBpmUpdatedAt = nowIso;
+    touchHeader(next, nowIso);
+    return next;
+  }
+
+  function tempoIdOk(id) {
+    return typeof id === "string" && /^tm_[a-z0-9]{6}$/.test(id);
+  }
+
+  function collectTempoIds(doc) {
+    var used = Object.create(null);
+    var pieces = pieceMap(doc) || {};
+    var ids = Object.keys(pieces);
+    for (var i = 0; i < ids.length; i++) {
+      var piece = asObject(pieces[ids[i]]);
+      var rows = piece && Array.isArray(piece.tempoLog) ? piece.tempoLog : [];
+      for (var r = 0; r < rows.length; r++) {
+        if (rows[r] && typeof rows[r].id === "string") used[rows[r].id] = true;
+      }
+    }
+    return used;
+  }
+
+  function freshTempoId(doc) {
+    var used = collectTempoIds(doc);
+    var n, c, id;
+    for (n = 0; n < 32; n++) {
+      id = "tm_";
+      for (c = 0; c < 6; c++) {
+        id += ID_ALPHABET.charAt(Math.floor(Math.random() * ID_ALPHABET.length));
+      }
+      if (!used[id]) return id;
+    }
+    return "tm_zzzzzz";
+  }
+
+  function addTempoLog(doc, pieceId, entry, nowIso) {
+    var partial = asObject(entry) || {};
+    var bpm = positiveIntOrNull(partial.bpm);
+    if (bpm === null) throw new Error("BPM must be a whole number from 1 to 400");
+    if (!isDayKey(partial.date)) throw new Error("Bad date");
+    var next = cloneDoc(doc);
+    var piece = pieceMap(next) && asObject(next.pieces[pieceId]);
+    if (!piece) throw new Error("Unknown piece");
+    if (!Array.isArray(piece.tempoLog)) piece.tempoLog = [];
+    var line = positiveIntOrNull(partial.line);
+    if (line !== null && !findLine(piece.lines, line)) line = null;
+    var sectionId = null;
+    if (line === null && typeof partial.sectionId === "string" && partial.sectionId) {
+      var sections = Array.isArray(piece.sections) ? piece.sections : [];
+      for (var s = 0; s < sections.length; s++) {
+        if (sections[s] && sections[s].id === partial.sectionId) sectionId = partial.sectionId;
+      }
+    }
+    var id = tempoIdOk(partial.id) && !collectTempoIds(next)[partial.id] ? partial.id : freshTempoId(next);
+    piece.tempoLog.push({
+      id: id,
+      date: partial.date,
+      bpm: bpm,
+      line: line,
+      sectionId: sectionId,
+      updatedAt: nowIso
+    });
+    touchHeader(next, nowIso);
+    return next;
+  }
+
+  function deleteTempoLog(doc, pieceId, id, nowIso) {
+    if (!tempoIdOk(id)) return cloneDoc(doc);
+    var next = cloneDoc(doc);
+    var piece = pieceMap(next) && asObject(next.pieces[pieceId]);
+    if (!piece || !Array.isArray(piece.tempoLog)) return next;
+    var found = false;
+    for (var i = 0; i < piece.tempoLog.length; i++) {
+      if (piece.tempoLog[i] && piece.tempoLog[i].id === id) {
+        piece.tempoLog[i].deleted = true;
+        piece.tempoLog[i].updatedAt = nowIso;
+        found = true;
+        break;
+      }
+    }
+    if (!found) return next;
+    touchHeader(next, nowIso);
+    return next;
+  }
+
+  function stampNewer(localStamp, remoteStamp) {
+    var local = typeof localStamp === "string" ? Date.parse(localStamp) : NaN;
+    var remote = typeof remoteStamp === "string" ? Date.parse(remoteStamp) : NaN;
+    if (!isFinite(local)) return false;
+    if (!isFinite(remote)) return true;
+    return local > remote;
+  }
+
+  function mergeLineList(localLines, remoteLines) {
+    var remote = Array.isArray(remoteLines) ? remoteLines : [];
+    var local = Array.isArray(localLines) ? localLines : [];
+    var byN = Object.create(null);
+    var i;
+    for (i = 0; i < local.length; i++) {
+      if (local[i] && typeof local[i].n === "number") byN[local[i].n] = local[i];
+    }
+    var out = [];
+    for (i = 0; i < remote.length; i++) {
+      var row = remote[i] && typeof remote[i] === "object" ? JSON.parse(JSON.stringify(remote[i])) : null;
+      if (!row) continue;
+      var other = byN[row.n];
+      if (other && stampNewer(other.updatedAt, row.updatedAt)) {
+        if (typeof other.status === "string") row.status = other.status;
+        row.updatedAt = other.updatedAt;
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  function mergeTempoLists(localRows, remoteRows) {
+    var order = [];
+    var map = Object.create(null);
+    function take(raw, allowReplace) {
+      var row = asObject(raw);
+      if (!row || typeof row.id !== "string" || row.id === "") return;
+      if (!own(map, row.id)) {
+        order.push(row.id);
+        map[row.id] = JSON.parse(JSON.stringify(row));
+        return;
+      }
+      if (allowReplace && stampNewer(row.updatedAt, map[row.id].updatedAt)) {
+        map[row.id] = JSON.parse(JSON.stringify(row));
+      }
+    }
+    var remote = Array.isArray(remoteRows) ? remoteRows : [];
+    var local = Array.isArray(localRows) ? localRows : [];
+    var i;
+    for (i = 0; i < remote.length; i++) take(remote[i], false);
+    for (i = 0; i < local.length; i++) take(local[i], true);
+    var out = [];
+    for (i = 0; i < order.length; i++) out.push(map[order[i]]);
+    return out;
+  }
+
+  // Line status, tempo logs, and an edited target stay with the newer stamp.
+  // The line list itself (bars, image) stays with the remote copy.
+  function mergePiecePractice(local, result) {
+    var localPieces = pieceMap(local);
+    var remotePieces = pieceMap(result);
+    if (!localPieces || !remotePieces) return;
+    var ids = Object.keys(localPieces);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var src = asObject(localPieces[id]);
+      var dest = asObject(remotePieces[id]);
+      if (!src || !dest) continue;
+      if (Array.isArray(dest.lines) || Array.isArray(src.lines)) {
+        dest.lines = mergeLineList(src.lines, dest.lines);
+      }
+      if (Array.isArray(src.tempoLog) || Array.isArray(dest.tempoLog)) {
+        dest.tempoLog = mergeTempoLists(src.tempoLog, dest.tempoLog);
+      }
+      if (stampNewer(src.targetBpmUpdatedAt, dest.targetBpmUpdatedAt)) {
+        dest.targetBpm = src.targetBpm;
+        dest.targetBpmUpdatedAt = src.targetBpmUpdatedAt;
+      }
+    }
+  }
+
   function mergeEntries(local, remote) {
     if (!remote || typeof remote !== "object" || Array.isArray(remote)) {
       var alone = cloneDoc(local);
@@ -1010,6 +1370,7 @@
       recomputeMinutes(day);
       day.updatedAt = newerStamp(lDay.updatedAt, rDay.updatedAt);
     }
+    mergePiecePractice(local, result);
     if (!own(result, "version")) result.version = 1;
     var maxVersion = Math.max(schemaOf(local), schemaOf(remote));
     result.schemaVersion = maxVersion > SCHEMA_VERSION ? maxVersion : Math.max(maxVersion, SCHEMA_VERSION);
@@ -1255,6 +1616,15 @@
     demoDoc: demoDoc,
     schemaVersionOf: schemaOf,
     scoreContentsUrl: scoreContentsUrl,
+    imageContentsUrl: imageContentsUrl,
+    normalizeImagePath: normalizeImagePath,
+    nextLineStatus: nextLineStatus,
+    lineCounts: lineCounts,
+    tempoView: tempoView,
+    setLineStatus: setLineStatus,
+    setTargetBpm: setTargetBpm,
+    addTempoLog: addTempoLog,
+    deleteTempoLog: deleteTempoLog,
     normalizeEntries: normalizeEntries,
     normalizeScorePath: normalizeScorePath,
     liveEntries: liveEntries,

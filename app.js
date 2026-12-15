@@ -21,7 +21,8 @@
     savePending: false,
     saveTimer: null,
     stopped: false,
-    editing: null
+    editing: null,
+    images: {}
   };
 
   function messageOf(err) {
@@ -335,16 +336,20 @@
     };
   }
 
-  function bufferToPdf(res) {
+  function bufferToBlob(res, mime, emptyMessage) {
     if (res.status === 401) {
       try { localStorage.removeItem("dong-gh-sync"); } catch (err) {}
       throw new Error("GitHub token rejected; you will be asked for a new one");
     }
     if (!res.ok) throw new Error("GitHub error " + res.status);
     return res.arrayBuffer().then(function (buf) {
-      if (!buf || !buf.byteLength) throw new Error("Sheet music file was empty");
-      return new Blob([buf], { type: "application/pdf" });
+      if (!buf || !buf.byteLength) throw new Error(emptyMessage);
+      return new Blob([buf], { type: mime });
     });
+  }
+
+  function bufferToPdf(res) {
+    return bufferToBlob(res, "application/pdf", "Sheet music file was empty");
   }
 
   // Contents API JSON stops at 1 MB. Raw covers the PDF sizes we store; a 403
@@ -374,6 +379,27 @@
     }).then(bufferToPdf);
   }
 
+  function fetchPrivateBlob(url, mime, emptyMessage) {
+    var cfg = syncConfig();
+    if (!cfg) return Promise.reject(new Error("Connect GitHub to open sheet music"));
+    if (!url) return Promise.reject(new Error("No sheet music for this piece"));
+    return fetch(url, {
+      method: "GET",
+      cache: "no-store",
+      headers: githubHeaders(cfg, "application/vnd.github.raw")
+    }).then(function (res) {
+      if (res.status === 403) {
+        return fetchScoreViaBlob(cfg, url).then(function (blob) {
+          if (mime === "application/pdf") return blob;
+          return new Blob([blob], { type: mime });
+        });
+      }
+      return bufferToBlob(res, mime, emptyMessage);
+    }, function () {
+      return Promise.reject(new Error("Could not reach GitHub"));
+    });
+  }
+
   function fetchScoreBlob(scorePath) {
     var cfg = syncConfig();
     if (!cfg) return Promise.reject(new Error("Connect GitHub to open sheet music"));
@@ -383,17 +409,19 @@
     } catch (err) {
       return Promise.reject(err);
     }
-    if (!url) return Promise.reject(new Error("No sheet music for this piece"));
-    return fetch(url, {
-      method: "GET",
-      cache: "no-store",
-      headers: githubHeaders(cfg, "application/vnd.github.raw")
-    }).then(function (res) {
-      if (res.status === 403) return fetchScoreViaBlob(cfg, url);
-      return bufferToPdf(res);
-    }, function () {
-      return Promise.reject(new Error("Could not reach GitHub"));
-    });
+    return fetchPrivateBlob(url, "application/pdf", "Sheet music file was empty");
+  }
+
+  function fetchImageBlob(imagePath) {
+    var cfg = syncConfig();
+    if (!cfg) return Promise.reject(new Error("Connect GitHub to open sheet music"));
+    var url;
+    try {
+      url = PianoCore.imageContentsUrl(cfg.repo, imagePath);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return fetchPrivateBlob(url, "image/png", "Line image was empty");
   }
 
   function openScore(scorePath) {
@@ -450,6 +478,327 @@
     return button;
   }
 
+  var STATUS_MARK = {
+    not_started: "\u2B1C Not started",
+    in_progress: "\uD83D\uDFE1 In progress",
+    done: "\u2705 Done"
+  };
+
+  function pieceIdFromHash() {
+    var hash = location.hash || "";
+    var prefix = "#/piece/";
+    if (hash.indexOf(prefix) !== 0) return "";
+    var id = "";
+    try {
+      id = decodeURIComponent(hash.slice(prefix.length));
+    } catch (err) {
+      return "";
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,80}$/.test(id)) return "";
+    return id;
+  }
+
+  function openPiece(id) {
+    location.hash = "#/piece/" + encodeURIComponent(id);
+  }
+
+  function closePiece() {
+    location.hash = "#/";
+  }
+
+  function findDerivedPiece(pieces, id) {
+    var list = asArray(pieces);
+    var i;
+    for (i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function tempoSentence(view) {
+    if (!view) return "";
+    if (view.latest !== null && view.target !== null) {
+      return view.latest + " \u2192 " + view.target + " BPM, " + view.percent + "%";
+    }
+    if (view.target !== null) return "Target " + view.target + " BPM";
+    return "";
+  }
+
+  function tempoHint(view) {
+    if (!view) return "";
+    if (view.next !== null && view.latest !== null && view.next !== view.latest) {
+      return "Try " + view.next + " BPM";
+    }
+    if (view.latest !== null && view.target !== null && view.latest >= view.target) return "At target";
+    if (view.start !== null) return "Start around " + view.start + " BPM";
+    return "";
+  }
+
+  function tempoChart(points) {
+    var values = [];
+    var i;
+    for (i = 0; i < points.length; i++) {
+      if (points[i] && isNum(points[i].bpm)) values.push(points[i].bpm);
+    }
+    if (values.length < 2) return null;
+    var min = values[0];
+    var max = values[0];
+    for (i = 1; i < values.length; i++) {
+      if (values[i] < min) min = values[i];
+      if (values[i] > max) max = values[i];
+    }
+    return sparkline(values, function (v) {
+      return yInRange(v, min, max);
+    });
+  }
+
+  function lineImage(path, alt) {
+    var img = document.createElement("img");
+    img.className = "line-image";
+    img.alt = alt;
+    if (!path) return img;
+    if (state.images[path]) {
+      img.src = state.images[path];
+      return img;
+    }
+    if (!hasToken() || typeof PianoCore.imageContentsUrl !== "function") {
+      img.alt = alt + ". Connect GitHub to load this line.";
+      return img;
+    }
+    var pending;
+    try {
+      pending = fetchImageBlob(path);
+    } catch (err) {
+      img.alt = alt + ". " + messageOf(err);
+      return img;
+    }
+    pending.then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      state.images[path] = url;
+      img.src = url;
+    }, function (err) {
+      img.alt = alt + ". " + messageOf(err);
+    });
+    return img;
+  }
+
+  function bindPiece() {
+    var back = document.getElementById("piece-back");
+    if (!back || back.getAttribute("data-bound") === "1") return;
+    back.setAttribute("data-bound", "1");
+    back.addEventListener("click", closePiece);
+  }
+
+  function renderPiece(pieces) {
+    var root = document.getElementById("piece-body");
+    var heading = document.getElementById("piece-heading");
+    var count = document.getElementById("piece-count");
+    if (!root) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    var id = pieceIdFromHash();
+    if (!id) {
+      if (heading) heading.textContent = "Piece";
+      if (count) count.textContent = "";
+      return;
+    }
+    var piece = findDerivedPiece(pieces, id);
+    if (!piece) {
+      if (heading) heading.textContent = "Piece";
+      if (count) count.textContent = "";
+      root.appendChild(muted("That piece is not in the log."));
+      return;
+    }
+    if (heading) heading.textContent = piece.title || id;
+    var counts = PianoCore.lineCounts(piece.lines);
+    if (count) count.textContent = counts.total ? counts.done + "/" + counts.total : "";
+    root.appendChild(renderTempo(piece));
+    var sheet = sheetMusicButton(piece);
+    if (sheet) root.appendChild(sheet);
+    var lines = asArray(piece.lines);
+    if (!lines.length) {
+      root.appendChild(muted("No lines for this piece."));
+      return;
+    }
+    var i;
+    for (i = 0; i < lines.length; i++) root.appendChild(renderLine(piece, lines[i]));
+  }
+
+  function renderTempo(piece) {
+    var view = PianoCore.tempoView(piece);
+    var card = el("div", "card tempo-box");
+    var readout = el("p", "tempo-readout");
+    readout.textContent = tempoSentence(view) || "No target BPM";
+    card.appendChild(readout);
+    if (isNum(piece.scoreBpm)) card.appendChild(muted("Printed " + piece.scoreBpm));
+    var hint = tempoHint(view);
+    if (hint) card.appendChild(muted(hint)).className = "muted tempo-hint";
+    var chart = tempoChart(view.points);
+    if (chart) card.appendChild(chart);
+    else if (!view.points.length) card.appendChild(muted("No tempos logged yet."));
+
+    var targetRow = el("div", "target-row");
+    var targetLabel = document.createElement("label");
+    targetLabel.textContent = "Target BPM";
+    var targetInput = document.createElement("input");
+    targetInput.type = "text";
+    targetInput.inputMode = "numeric";
+    targetInput.setAttribute("aria-label", "Target BPM");
+    targetInput.value = view.target !== null ? String(view.target) : "";
+    targetInput.disabled = !!state.readOnly;
+    targetLabel.appendChild(targetInput);
+    var targetBtn = document.createElement("button");
+    targetBtn.type = "button";
+    targetBtn.textContent = "Set";
+    targetBtn.disabled = !!state.readOnly;
+    targetBtn.addEventListener("click", function () {
+      saveTarget(piece.id, targetInput.value);
+    });
+    targetRow.appendChild(targetLabel);
+    targetRow.appendChild(targetBtn);
+    card.appendChild(targetRow);
+
+    var form = el("div", "tempo-form");
+    var bpmLabel = document.createElement("label");
+    bpmLabel.textContent = "BPM this session";
+    var bpmInput = document.createElement("input");
+    bpmInput.type = "text";
+    bpmInput.inputMode = "numeric";
+    bpmInput.setAttribute("aria-label", "BPM this session");
+    bpmInput.disabled = !!state.readOnly;
+    bpmLabel.appendChild(bpmInput);
+    var dateLabel = document.createElement("label");
+    dateLabel.textContent = "Date";
+    var dateInput = document.createElement("input");
+    dateInput.type = "date";
+    dateInput.value = today();
+    dateInput.disabled = !!state.readOnly;
+    dateLabel.appendChild(dateInput);
+    var tagLabel = document.createElement("label");
+    tagLabel.textContent = "Tag";
+    var tag = document.createElement("select");
+    tag.disabled = !!state.readOnly;
+    function option(value, text) {
+      var node = document.createElement("option");
+      node.value = value;
+      node.textContent = text;
+      tag.appendChild(node);
+    }
+    option("", "Whole piece");
+    var lines = asArray(piece.lines);
+    var s;
+    for (s = 0; s < lines.length; s++) {
+      option("line:" + lines[s].n, "Line " + lines[s].n + " \u00b7 bars " + lines[s].bars);
+    }
+    var sections = asArray(piece.sections);
+    for (s = 0; s < sections.length; s++) {
+      var label = sectionLabel(sections[s]);
+      option("section:" + sections[s].id, (label || sections[s].id) + (sections[s].bars ? " \u00b7 bars " + sections[s].bars : ""));
+    }
+    tagLabel.appendChild(tag);
+    var actions = el("div", "tempo-actions");
+    var save = document.createElement("button");
+    save.type = "button";
+    save.className = "tempo-save";
+    save.textContent = "Log BPM";
+    save.disabled = !!state.readOnly;
+    save.addEventListener("click", function () {
+      saveTempo(piece.id, bpmInput.value, dateInput.value, tag.value);
+    });
+    actions.appendChild(save);
+    form.appendChild(bpmLabel);
+    form.appendChild(dateLabel);
+    form.appendChild(tagLabel);
+    form.appendChild(actions);
+    card.appendChild(form);
+
+    var logs = view.points.slice().reverse();
+    var shown = 0;
+    for (s = 0; s < logs.length && shown < 8; s++) {
+      shown += 1;
+      var row = el("div", "tempo-log");
+      addText(row, logs[s].date + " \u00b7 " + logs[s].bpm + " BPM");
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "tempo-delete";
+      remove.textContent = "Delete";
+      remove.disabled = !!state.readOnly;
+      remove.setAttribute("data-tempo-id", logs[s].id);
+      remove.addEventListener("click", function (ev) {
+        var tempoId = ev.currentTarget.getAttribute("data-tempo-id");
+        removeTempo(piece.id, tempoId);
+      });
+      row.appendChild(remove);
+      card.appendChild(row);
+    }
+    return card;
+  }
+
+  function renderLine(piece, line) {
+    var card = el("div", "card line-card");
+    var bars = el("p", "line-bars");
+    bars.textContent = "Bars " + (line.bars || String(line.n));
+    card.appendChild(bars);
+    card.appendChild(lineImage(line.image, "Bars " + (line.bars || line.n)));
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "line-status";
+    button.textContent = STATUS_MARK[line.status] || STATUS_MARK.not_started;
+    button.disabled = !!state.readOnly;
+    button.addEventListener("click", function () {
+      cycleLine(piece.id, line.n, line.status);
+    });
+    card.appendChild(button);
+    return card;
+  }
+
+  function cycleLine(pieceId, n, status) {
+    if (state.readOnly || !state.doc) return;
+    state.doc = PianoCore.setLineStatus(state.doc, pieceId, n, PianoCore.nextLineStatus(status), new Date().toISOString());
+    markDirty();
+    paint();
+    if (state.demo) setSync("Demo");
+  }
+
+  function saveTarget(pieceId, raw) {
+    if (state.readOnly || !state.doc) return;
+    var bpm = Number(String(raw).replace(/^\s+|\s+$/g, ""));
+    try {
+      state.doc = PianoCore.setTargetBpm(state.doc, pieceId, bpm, new Date().toISOString());
+    } catch (err) {
+      setSync(messageOf(err));
+      return;
+    }
+    markDirty();
+    paint();
+    if (state.demo) setSync("Demo");
+  }
+
+  function saveTempo(pieceId, rawBpm, date, tag) {
+    if (state.readOnly || !state.doc) return;
+    var bpm = Number(String(rawBpm).replace(/^\s+|\s+$/g, ""));
+    var entry = { date: date, bpm: bpm };
+    if (tag && tag.indexOf("line:") === 0) entry.line = Number(tag.slice(5));
+    else if (tag && tag.indexOf("section:") === 0) entry.sectionId = tag.slice(8);
+    try {
+      state.doc = PianoCore.addTempoLog(state.doc, pieceId, entry, new Date().toISOString());
+    } catch (err) {
+      setSync(messageOf(err));
+      return;
+    }
+    markDirty();
+    paint();
+    if (state.demo) setSync("Demo");
+  }
+
+  function removeTempo(pieceId, id) {
+    if (state.readOnly || !state.doc) return;
+    if (!window.confirm("Delete this BPM log?")) return;
+    state.doc = PianoCore.deleteTempoLog(state.doc, pieceId, id, new Date().toISOString());
+    markDirty();
+    paint();
+    if (state.demo) setSync("Demo");
+  }
+
   function renderPieces(pieces) {
     var root = mount("pieces");
     if (!root) return;
@@ -466,11 +815,26 @@
       if (!piece || typeof piece !== "object") continue;
       var card = el("div", "card");
       var row = el("div", "row");
-      addText(row, typeof piece.title === "string" ? piece.title : "");
+      var open = document.createElement("button");
+      open.type = "button";
+      open.className = "piece-open";
+      open.textContent = typeof piece.title === "string" ? piece.title : "";
+      open.setAttribute("data-piece-id", piece.id);
+      open.addEventListener("click", function (ev) {
+        openPiece(ev.currentTarget.getAttribute("data-piece-id"));
+      });
+      row.appendChild(open);
       var badge = el("span", "badge");
       badge.textContent = typeof piece.status === "string" ? piece.status : "";
       row.appendChild(badge);
       card.appendChild(row);
+      var counts = typeof PianoCore.lineCounts === "function" ? PianoCore.lineCounts(piece.lines) : { done: 0, total: 0 };
+      var tempo = typeof PianoCore.tempoView === "function" ? PianoCore.tempoView(piece) : null;
+      var meta = [];
+      if (counts.total) meta.push(counts.done + "/" + counts.total + " lines");
+      var sentence = tempoSentence(tempo);
+      if (sentence) meta.push(sentence);
+      if (meta.length) card.appendChild(muted(meta.join(" \u00b7 "))).className = "muted piece-meta";
 
       if (typeof piece.composer === "string" && piece.composer !== "") {
         card.appendChild(muted(piece.composer));
@@ -641,6 +1005,7 @@
     renderPlan(data.plan);
     renderHeatmap(data.heatmap);
     renderPieces(data.pieces);
+    renderPiece(data.pieces);
     renderEar(data.ear);
     renderSight(data.sight);
     renderRecordings(data.recordings);
@@ -686,7 +1051,9 @@
     var tag = el.tagName;
     if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
     var log = document.getElementById("log");
-    return !!(log && log.contains && log.contains(el));
+    var piece = document.getElementById("piece");
+    if (log && log.contains && log.contains(el)) return true;
+    return !!(piece && piece.contains && piece.contains(el));
   }
 
   function showError(text) {
@@ -715,14 +1082,20 @@
 
   function route() {
     var log = isLogRoute();
+    var piece = !!pieceIdFromHash();
     var ids = ["consistency", "plan", "heatmap", "pieces", "ear", "sight", "recordings", "insights"];
     var i;
     for (i = 0; i < ids.length; i++) {
       var node = document.getElementById(ids[i]);
-      if (node) node.hidden = log;
+      if (node) node.hidden = log || piece;
     }
     var section = document.getElementById("log");
     if (section) section.hidden = !log;
+    var pieceSection = document.getElementById("piece");
+    if (pieceSection) pieceSection.hidden = !piece || log;
+    if (piece && !log) window.scrollTo(0, 0);
+    var link = document.querySelector("a.log-link");
+    if (link) link.hidden = log || piece;
   }
 
   function toggleOther() {
@@ -1225,7 +1598,11 @@
 
   function boot() {
     bindLog();
-    window.addEventListener("hashchange", route);
+    bindPiece();
+    window.addEventListener("hashchange", function () {
+      if (state.doc && typeof PianoCore !== "undefined" && PianoCore.derive) paint();
+      else route();
+    });
     if (!coreReady()) {
       setSync("Not synced");
       route();
