@@ -731,7 +731,7 @@
   function install(opts) {
     onCatalog = opts && opts.onCatalog;
     bind();
-    fetch("data/videos.json?v=3", { cache: "no-store" }).then(function (res) {
+    fetch("data/videos.json?v=4", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return {};
       return res.json();
     }).then(function (json) {

@@ -18,6 +18,7 @@ function line(n, bars) {
 }
 
 const bars = ["1-5", "6-9", "10-13", "14-17", "18-21", "22-24", "25-27", "28-31", "32-35", "36-39", "40-43", "44-46", "47-48", "49-50", "51-53"];
+const riverRanges = ["1-4", "5-8", "9-11", "12-13", "14-15", "16-17", "18-19", "20-22", "23-25", "26-27", "28-29", "30-31", "32-35", "36-38", "39-41", "42-43", "44-45", "46-47", "48-50", "51-53", "54-57"];
 const doc = {
   version: 1,
   schemaVersion: 2,
@@ -33,6 +34,16 @@ const doc = {
       scoreBpm: 96,
       sections: [],
       lines: bars.map(function (range, i) { return line(i + 1, range); }),
+      tempoLog: []
+    },
+    "river-flows-in-you": {
+      title: "River Flows in You",
+      composer: "Yiruma",
+      status: "learning",
+      targetBpm: 66,
+      scoreBpm: 70,
+      sections: [],
+      lines: riverRanges.map(function (range, i) { return line(i + 1, range); }),
       tempoLog: []
     },
     "preview-scale": {
@@ -306,6 +317,34 @@ async function ipad(browser) {
   await page.close();
 }
 
+async function river(browser) {
+  const page = await browser.newPage();
+  const errors = await prepare(page, 412, 915);
+  await openPiece(page, "river-flows-in-you");
+  await page.waitForSelector(".line-play");
+  await page.waitForFunction(function () { return window.__yt && window.__yt.ready; });
+  const plays = await page.locator(".line-play").count();
+  if (plays !== 21) throw new Error("River Flows lines with a time: " + plays);
+  await page.locator("#vp-toggle").click();
+  await page.waitForSelector("#vp.is-open");
+  await page.locator("#vp-full").click();
+  await page.waitForSelector("#vp.is-fill:not(.is-show-video)");
+  await page.evaluate(function () { window.__yt.time = 70; });
+  await page.waitForSelector(".vp-col.is-current[data-bar='18']");
+  await page.waitForFunction(function () {
+    var text = document.getElementById("vp-bar-label").textContent;
+    return text.indexOf("Bar 18") >= 0 && text.indexOf("18-19") >= 0;
+  });
+  const opacity = await page.evaluate(function () {
+    return getComputedStyle(document.getElementById("yt-frame")).opacity;
+  });
+  if (opacity !== "0") throw new Error("river full screen video opacity " + opacity);
+  await page.waitForTimeout(250);
+  await shot(page, "player-fill-river-70");
+  if (errors.length) throw new Error(errors.join("\n"));
+  await page.close();
+}
+
 async function landscape(browser) {
   const page = await browser.newPage();
   const errors = await prepare(page, 915, 412);
@@ -334,6 +373,7 @@ const browser = await chromium.launch({
 });
 try {
   await phone(browser);
+  await river(browser);
   await landscape(browser);
   await ipad(browser);
   console.log("player check ok");

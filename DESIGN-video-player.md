@@ -24,4 +24,4 @@ The speed control lists only 0.5×, 0.75×, and 1× that `getAvailablePlaybackRa
 
 ## Videos
 
-Entries are added only when a tutorial is confirmed. Comptine uses Brook's pick, Epreme 02's Synthesia tutorial (`NN_oQPjZ_bk`), still `provisional: true`. `bars` is `{ "firstBarStart": 1.62, "secondsPerBar": 2.393 }`. Optional `starts` replaces that grid, and optional `rects` maps a bar number to `{x,y,w,h}` fractions of its line image.
+Entries are added only when a tutorial is confirmed. Comptine uses Brook's pick, Epreme 02's Synthesia tutorial (`NN_oQPjZ_bk`), still `provisional: true`. `bars` is `{ "firstBarStart": 1.62, "secondsPerBar": 2.393 }`. River Flows in You uses Atlantic Notes (`O7-2q-7a7N8`) with an explicit `starts` list for bars 1–57 and `end: 207`. Optional `rects` map a bar number to `{x,y,w,h}` fractions of its line image.
