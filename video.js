@@ -90,7 +90,132 @@
       sections: sections
     };
     if (typeof raw.timingNote === "string" && raw.timingNote) entry.timingNote = raw.timingNote;
+    var bars = parseBarMap(raw.bars);
+    if (bars) entry.bars = bars;
     return entry;
+  }
+
+  function clamp01(n) {
+    if (n < 0) return 0;
+    if (n > 1) return 1;
+    return n;
+  }
+
+  function parseRects(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    var out = {};
+    var keys = Object.keys(raw);
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      var bar = Number(keys[i]);
+      if (!isNum(bar) || bar < 1) continue;
+      var box = raw[keys[i]];
+      if (!box || typeof box !== "object") continue;
+      var x = Number(box.x);
+      var y = Number(box.y);
+      var w = Number(box.w);
+      var h = Number(box.h);
+      if (!isNum(x) || !isNum(y) || !isNum(w) || !isNum(h) || w <= 0 || h <= 0) continue;
+      x = clamp01(x);
+      y = clamp01(y);
+      if (x + w > 1) w = 1 - x;
+      if (y + h > 1) h = 1 - y;
+      if (w <= 0 || h <= 0) continue;
+      out[String(Math.round(bar))] = { x: x, y: y, w: w, h: h };
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  // bars is { firstBarStart, secondsPerBar } and/or { starts: [bar1, bar2, ...] }.
+  // rects are optional fractions of that bar's line image.
+  function parseBarMap(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    var map = {};
+    var starts = [];
+    if (Array.isArray(raw.starts)) {
+      var i;
+      for (i = 0; i < raw.starts.length; i++) {
+        var n = Number(raw.starts[i]);
+        if (isNum(n) && n >= 0) starts.push(n);
+      }
+    }
+    if (starts.length) map.starts = starts;
+    var first = Number(raw.firstBarStart);
+    var step = Number(raw.secondsPerBar);
+    if (isNum(first) && first >= 0 && isNum(step) && step > 0) {
+      map.firstBarStart = first;
+      map.secondsPerBar = step;
+    }
+    var rects = parseRects(raw.rects);
+    if (rects) map.rects = rects;
+    if (!map.starts && !isNum(map.firstBarStart)) return null;
+    return map;
+  }
+
+  function barSpan(line) {
+    var key = barKey(line && (line.bars || line.label || ""));
+    if (!key) return null;
+    var parts = key.split("-");
+    var first = Number(parts[0]);
+    var last = Number(parts[1]);
+    if (!isNum(first) || !isNum(last) || last < first) return null;
+    return { first: first, last: last };
+  }
+
+  function barAtTime(map, time) {
+    if (!map || !isNum(time)) return null;
+    if (Array.isArray(map.starts) && map.starts.length) {
+      if (time + 0.001 < map.starts[0]) return null;
+      var found = 1;
+      var i;
+      for (i = 1; i < map.starts.length; i++) {
+        if (map.starts[i] <= time + 0.001) found = i + 1;
+        else break;
+      }
+      return found;
+    }
+    if (!isNum(map.firstBarStart) || !isNum(map.secondsPerBar) || map.secondsPerBar <= 0) return null;
+    if (time + 0.001 < map.firstBarStart) return null;
+    var index = Math.floor((time - map.firstBarStart) / map.secondsPerBar + 1e-4);
+    if (index < 0) index = 0;
+    return index + 1;
+  }
+
+  function columnsForLine(line, map) {
+    var span = barSpan(line);
+    if (!span) return [];
+    var count = span.last - span.first + 1;
+    var cols = [];
+    var b;
+    for (b = span.first; b <= span.last; b++) {
+      var rect = map && map.rects ? map.rects[String(b)] : null;
+      if (rect) {
+        cols.push({ bar: b, x: rect.x, y: rect.y, w: rect.w, h: rect.h, placed: "rect" });
+      } else {
+        var at = b - span.first;
+        cols.push({ bar: b, x: at / count, y: 0, w: 1 / count, h: 1, placed: "even" });
+      }
+    }
+    return cols;
+  }
+
+  function followAt(lines, map, time) {
+    var list = Array.isArray(lines) ? lines : [];
+    var bar = barAtTime(map, time);
+    var empty = { bar: bar, lineIndex: -1, columns: [], label: "" };
+    if (!bar) return empty;
+    var i;
+    for (i = 0; i < list.length; i++) {
+      var span = barSpan(list[i]);
+      if (!span || bar < span.first || bar > span.last) continue;
+      return {
+        bar: bar,
+        lineIndex: i,
+        columns: columnsForLine(list[i], map),
+        label: lineLabel(list[i])
+      };
+    }
+    return empty;
   }
 
   function parseCatalog(raw) {
@@ -268,6 +393,11 @@
     supportedRates: supportedRates,
     clampTime: clampTime,
     barKey: barKey,
-    normLabel: normLabel
+    normLabel: normLabel,
+    parseBarMap: parseBarMap,
+    barSpan: barSpan,
+    barAtTime: barAtTime,
+    columnsForLine: columnsForLine,
+    followAt: followAt
   };
 });

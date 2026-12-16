@@ -5,6 +5,7 @@
     "channel": "Epreme 02",
     "provisional": true,
     "timingNote": "Original key (E minor / G major, a minor third above your 玥玥yueyue G-major sheet). Section times fitted to the audio; starts of bars 1, 22 and the final end were checked.",
+    "bars": { "firstBarStart": 1.62, "secondsPerBar": 2.393 },
     "sections": [
       { "label": "Bars 1-5", "start": 1.6, "end": 13.6 },
       { "label": "Bars 6-9", "start": 13.6, "end": 23.2 },

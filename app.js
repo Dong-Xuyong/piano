@@ -560,6 +560,7 @@
     if (!path) return img;
     if (state.images[path]) {
       img.src = state.images[path];
+      if (window.PianoVideoUi && PianoVideoUi.noteImage) PianoVideoUi.noteImage(path, state.images[path]);
       return img;
     }
     if (!hasToken() || typeof PianoCore.imageContentsUrl !== "function") {
@@ -577,6 +578,7 @@
       var url = URL.createObjectURL(blob);
       state.images[path] = url;
       img.src = url;
+      if (window.PianoVideoUi && PianoVideoUi.noteImage) PianoVideoUi.noteImage(path, url);
     }, function (err) {
       img.alt = alt + ". " + messageOf(err);
     });

@@ -137,4 +137,39 @@ assert.strictEqual(Video.entryFor(live, "river-flows-in-you"), null);
 assert.strictEqual(Video.entryFor(live, "nuvole-bianche"), null);
 assert.strictEqual(Video.entryFor(live, "the-entertainer"), null);
 
+var grid = live["comptine-d-un-autre-ete"].bars;
+assert.strictEqual(grid.firstBarStart, 1.62);
+assert.strictEqual(grid.secondsPerBar, 2.393);
+assert.strictEqual(Video.barAtTime(grid, 1.61), null, "before the first downbeat");
+assert.strictEqual(Video.barAtTime(grid, 1.62), 1);
+assert.strictEqual(Video.barAtTime(grid, 1.62 + 2.393 - 0.02), 1);
+assert.strictEqual(Video.barAtTime(grid, 1.62 + 2.393), 2);
+assert.strictEqual(Video.barAtTime(grid, 13.6), 6);
+
+var atSix = Video.followAt(comptineLines, grid, 13.6);
+assert.strictEqual(atSix.bar, 6);
+assert.strictEqual(atSix.lineIndex, 1);
+assert.strictEqual(atSix.label, "Bars 6-9");
+assert.strictEqual(atSix.columns.length, 4);
+assert.strictEqual(atSix.columns[0].bar, 6);
+assert.strictEqual(atSix.columns[0].placed, "even");
+assert.ok(Math.abs(atSix.columns[0].w - 0.25) < 1e-9);
+assert.strictEqual(Video.followAt(comptineLines, grid, 1.62).lineIndex, 0);
+assert.strictEqual(Video.followAt(comptineLines, grid, 0).bar, null);
+assert.strictEqual(Video.followAt(comptineLines, grid, 121.3).bar, 51);
+assert.strictEqual(Video.followAt(comptineLines, grid, 121.3).lineIndex, 14);
+
+var measured = Video.columnsForLine({ bars: "6-9" }, {
+  firstBarStart: 1.62,
+  secondsPerBar: 2.393,
+  rects: { "6": { x: 0.12, y: 0.05, w: 0.2, h: 0.9 } }
+});
+assert.strictEqual(measured[0].placed, "rect");
+assert.strictEqual(measured[0].x, 0.12);
+assert.strictEqual(measured[1].placed, "even");
+assert.strictEqual(Video.barAtTime({ starts: [2, 5, 9] }, 1.9), null);
+assert.strictEqual(Video.barAtTime({ starts: [2, 5, 9] }, 5), 2);
+assert.strictEqual(Video.barAtTime({ starts: [2, 5, 9] }, 9), 3);
+assert.strictEqual(Video.parseBarMap({ rects: { "1": { x: 0, y: 0, w: 1, h: 1 } } }), null);
+
 console.log("video.test.js ok");

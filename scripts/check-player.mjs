@@ -108,6 +108,26 @@ function install(preview) {
   };
 }
 
+async function scrollClear(page, selector) {
+  await page.evaluate(function (sel) {
+    var node = document.querySelector(sel);
+    if (!node) return;
+    node.scrollIntoView({ block: "center" });
+    var head = document.querySelector(".piece-top");
+    var sheet = document.querySelector("#vp:not([hidden]) .vp-sheet");
+    var top = head ? head.getBoundingClientRect().bottom + 12 : 12;
+    var limit = window.innerHeight - 12;
+    if (sheet) {
+      var edge = sheet.getBoundingClientRect().top - 12;
+      if (edge > top + 24) limit = edge;
+    }
+    var rect = node.getBoundingClientRect();
+    if (rect.top < top) window.scrollBy(0, rect.top - top);
+    rect = node.getBoundingClientRect();
+    if (rect.bottom > limit) window.scrollBy(0, rect.bottom - limit);
+  }, selector);
+}
+
 async function shot(page, name) {
   const file = path.join(outDir, name + ".png");
   await page.screenshot({ path: file, fullPage: false });
@@ -150,9 +170,7 @@ async function phone(browser) {
   await page.waitForTimeout(250);
   await shot(page, "player-phone-expanded");
 
-  await page.evaluate(function () {
-    document.querySelector(".line-card[data-cue-index='1']").scrollIntoView({ block: "start" });
-  });
+  await scrollClear(page, ".line-card[data-cue-index='1'] .line-bars");
   await page.locator(".line-card[data-cue-index='1'] .line-bars").click();
   await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
   await page.waitForSelector(".line-card[data-cue-index='1'].is-playing");
@@ -167,9 +185,7 @@ async function phone(browser) {
   await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
 
   const beforeStatus = await page.evaluate(function () { return window.__yt.time; });
-  await page.evaluate(function () {
-    document.querySelector(".line-card[data-cue-index='0'] .line-status").scrollIntoView({ block: "start" });
-  });
+  await scrollClear(page, ".line-card[data-cue-index='0'] .line-status");
   await page.locator(".line-card[data-cue-index='0'] .line-status").click();
   await page.waitForFunction(function () {
     var btn = document.querySelector(".line-card[data-cue-index='0'] .line-status");
@@ -207,6 +223,46 @@ async function phone(browser) {
   if (ratePressed !== "true") throw new Error("0.5x not pressed");
   await shot(page, "player-phone-speed");
 
+  await page.locator("#vp-full").click();
+  await page.waitForSelector("#vp.is-fill");
+  const parked = await page.evaluate(function () {
+    var frame = document.getElementById("yt-frame");
+    var player = frame && frame.querySelector(".yt-stub, iframe");
+    return {
+      opacity: frame ? getComputedStyle(frame).opacity : "",
+      kept: !!(player && player.parentElement && player.parentElement.id === "yt-frame"),
+      video: document.getElementById("vp-video").getAttribute("aria-pressed")
+    };
+  });
+  if (parked.opacity !== "0") throw new Error("full screen still shows the video: " + parked.opacity);
+  if (!parked.kept) throw new Error("the player was moved out of #yt-frame");
+  if (parked.video !== "false") throw new Error("show video should start off");
+  await page.evaluate(function () { window.__yt.time = 1.62; });
+  await page.waitForSelector(".vp-col.is-current[data-bar='1'][data-placed='even']");
+  await page.waitForFunction(function () {
+    return document.getElementById("vp-bar-label").textContent.indexOf("Bar 1") >= 0;
+  });
+  await page.waitForTimeout(250);
+  await shot(page, "player-fill-portrait-bar1");
+  await page.evaluate(function () { window.__yt.time = 13.6; });
+  await page.waitForSelector(".vp-col.is-current[data-bar='6']");
+  await page.waitForFunction(function () {
+    var text = document.getElementById("vp-bar-label").textContent;
+    return text.indexOf("Bar 6") >= 0 && text.indexOf("6-9") >= 0;
+  });
+  await page.waitForTimeout(250);
+  await shot(page, "player-fill-portrait-bar6");
+  await page.locator("#vp-video").click();
+  await page.waitForSelector("#vp.is-show-video");
+  const shown = await page.evaluate(function () {
+    return getComputedStyle(document.getElementById("yt-frame")).opacity;
+  });
+  if (shown !== "1") throw new Error("show video opacity " + shown);
+  await page.locator("#vp-video").click();
+  await page.waitForSelector("#vp.is-fill:not(.is-show-video)");
+  await page.locator("#vp-exit").click();
+  await page.waitForSelector("#vp:not(.is-fill)");
+
   await openPiece(page, "preview-scale");
   await page.waitForSelector("#vp.is-empty");
   const plays = await page.locator(".line-play").count();
@@ -218,6 +274,8 @@ async function phone(browser) {
   await page.waitForSelector("#vp-empty:not([hidden])");
   const note = await page.locator("#vp-empty").innerText();
   if (note.indexOf("No video yet") < 0) throw new Error("missing empty note: " + note);
+  if (await page.locator("#vp-score:not([hidden])").count()) throw new Error("no-video piece shows a score");
+  if (await page.locator("#vp-full:not([hidden])").count()) throw new Error("no-video piece offers full screen");
   await page.locator(".line-status").first().click();
   await page.waitForFunction(function () {
     return document.querySelector(".line-status").textContent.indexOf("In progress") >= 0;
@@ -238,14 +296,34 @@ async function ipad(browser) {
   await page.waitForFunction(function () { return window.__yt && window.__yt.ready; });
   await page.locator("#vp-toggle").click();
   await page.waitForSelector("#vp.is-open");
-  await page.evaluate(function () {
-    document.querySelector(".line-card[data-cue-index='1']").scrollIntoView({ block: "start" });
-  });
+  await scrollClear(page, ".line-card[data-cue-index='1'] .line-play");
   await page.locator(".line-card[data-cue-index='1'] .line-play").click();
   await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
   await page.waitForSelector(".line-card.is-playing");
   await page.waitForTimeout(250);
   await shot(page, "player-ipad-expanded");
+  if (errors.length) throw new Error(errors.join("\n"));
+  await page.close();
+}
+
+async function landscape(browser) {
+  const page = await browser.newPage();
+  const errors = await prepare(page, 915, 412);
+  await openPiece(page, "comptine-d-un-autre-ete");
+  await page.waitForSelector(".line-play");
+  await page.waitForFunction(function () { return window.__yt && window.__yt.ready; });
+  await page.locator("#vp-toggle").click();
+  await page.waitForSelector("#vp.is-open");
+  await page.locator("#vp-full").click();
+  await page.waitForSelector("#vp.is-fill:not(.is-show-video)");
+  await page.evaluate(function () { window.__yt.time = 13.6; });
+  await page.waitForSelector(".vp-col.is-current[data-bar='6']");
+  const opacity = await page.evaluate(function () {
+    return getComputedStyle(document.getElementById("yt-frame")).opacity;
+  });
+  if (opacity !== "0") throw new Error("landscape video opacity " + opacity);
+  await page.waitForTimeout(250);
+  await shot(page, "player-fill-landscape");
   if (errors.length) throw new Error(errors.join("\n"));
   await page.close();
 }
@@ -256,6 +334,7 @@ const browser = await chromium.launch({
 });
 try {
   await phone(browser);
+  await landscape(browser);
   await ipad(browser);
   console.log("player check ok");
 } finally {
