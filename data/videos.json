@@ -1,0 +1,26 @@
+{
+  "comptine-d-un-autre-ete": {
+    "videoId": "NN_oQPjZ_bk",
+    "title": "Comptine d'un autre été - Amélie (Synthesia) [Piano Tutorial]",
+    "channel": "Epreme 02",
+    "provisional": true,
+    "timingNote": "Original key (E minor / G major, a minor third above your 玥玥yueyue G-major sheet). Section times fitted to the audio; starts of bars 1, 22 and the final end were checked.",
+    "sections": [
+      { "label": "Bars 1-5", "start": 1.6, "end": 13.6 },
+      { "label": "Bars 6-9", "start": 13.6, "end": 23.2 },
+      { "label": "Bars 10-13", "start": 23.2, "end": 32.7 },
+      { "label": "Bars 14-17", "start": 32.7, "end": 42.3 },
+      { "label": "Bars 18-21", "start": 42.3, "end": 51.9 },
+      { "label": "Bars 22-24", "start": 51.9, "end": 59.0 },
+      { "label": "Bars 25-27", "start": 59.0, "end": 66.2 },
+      { "label": "Bars 28-31", "start": 66.2, "end": 75.8 },
+      { "label": "Bars 32-35", "start": 75.8, "end": 85.4 },
+      { "label": "Bars 36-39", "start": 85.4, "end": 94.9 },
+      { "label": "Bars 40-43", "start": 94.9, "end": 104.5 },
+      { "label": "Bars 44-46", "start": 104.5, "end": 111.7 },
+      { "label": "Bars 47-48", "start": 111.7, "end": 116.5 },
+      { "label": "Bars 49-50", "start": 116.5, "end": 121.3 },
+      { "label": "Bars 51-53", "start": 121.3, "end": 128.4 }
+    ]
+  }
+}

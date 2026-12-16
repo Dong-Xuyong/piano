@@ -599,6 +599,7 @@
     var id = pieceIdFromHash();
     if (!id) {
       if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
+      if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(null);
       if (heading) heading.textContent = "Piece";
       if (count) count.textContent = "";
       return;
@@ -606,6 +607,7 @@
     var piece = findDerivedPiece(pieces, id);
     if (!piece) {
       if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
+      if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(null);
       if (heading) heading.textContent = "Piece";
       if (count) count.textContent = "";
       root.appendChild(muted("That piece is not in the log."));
@@ -621,13 +623,16 @@
     if (window.AudioUi && typeof AudioUi.launchCard === "function") {
       root.appendChild(AudioUi.launchCard(piece));
     }
+    if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(piece);
+    var cues = window.PianoVideoUi && PianoVideoUi.cuesFor ? PianoVideoUi.cuesFor(piece) : [];
     var lines = asArray(piece.lines);
     if (!lines.length) {
       root.appendChild(muted("No lines for this piece."));
       return;
     }
     var i;
-    for (i = 0; i < lines.length; i++) root.appendChild(renderLine(piece, lines[i]));
+    for (i = 0; i < lines.length; i++) root.appendChild(renderLine(piece, lines[i], cues[i] || null));
+    if (window.PianoVideoUi && PianoVideoUi.applyCardState) PianoVideoUi.applyCardState();
   }
 
   function renderTempo(piece) {
@@ -740,25 +745,82 @@
     return card;
   }
 
-  function renderLine(piece, line) {
+  function renderLine(piece, line, cue) {
     var card = el("div", "card line-card");
+    var label = "Bars " + (line.bars || String(line.n));
+    if (cue) {
+      card.classList.add("has-cue");
+      card.setAttribute("data-cue-index", String(cue.playIndex));
+      card.setAttribute("data-start", String(cue.start));
+    }
+    var head = el("div", "line-head");
+    if (cue) {
+      var play = document.createElement("button");
+      play.type = "button";
+      play.className = "line-play";
+      play.setAttribute("aria-label", "Play " + label);
+      play.appendChild(window.PianoVideoUi && PianoVideoUi.icon ? PianoVideoUi.icon("play") : document.createTextNode("\u25B6"));
+      play.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (window.PianoVideoUi) PianoVideoUi.playLine(cue.lineIndex);
+      });
+      head.appendChild(play);
+    }
     var bars = el("p", "line-bars");
-    bars.textContent = "Bars " + (line.bars || String(line.n));
-    card.appendChild(bars);
+    bars.textContent = label;
+    head.appendChild(bars);
+    if (cue && window.PianoVideo && PianoVideo.formatClock) {
+      var stamp = el("span", "line-time");
+      stamp.textContent = PianoVideo.formatClock(cue.start);
+      head.appendChild(stamp);
+    }
+    if (cue) {
+      var loop = document.createElement("button");
+      loop.type = "button";
+      loop.className = "line-loop";
+      loop.appendChild(window.PianoVideoUi && PianoVideoUi.icon ? PianoVideoUi.icon("loop") : document.createTextNode("\uD83D\uDD01"));
+      loop.setAttribute("aria-label", "Loop " + label);
+      loop.setAttribute("aria-pressed", "false");
+      loop.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (window.PianoVideoUi) PianoVideoUi.toggleLoop();
+      });
+      head.appendChild(loop);
+    }
+    card.appendChild(head);
     if (window.AudioUi && typeof AudioUi.markForLine === "function") {
       var mark = AudioUi.markForLine(piece, line);
       if (mark) card.appendChild(mark);
     }
-    card.appendChild(lineImage(line.image, "Bars " + (line.bars || line.n)));
+    var image = lineImage(line.image, label);
+    if (cue) {
+      var sheet = document.createElement("details");
+      sheet.className = "line-sheet";
+      var summary = document.createElement("summary");
+      summary.textContent = "Sheet";
+      sheet.appendChild(summary);
+      sheet.appendChild(image);
+      card.appendChild(sheet);
+    } else {
+      card.appendChild(image);
+    }
     var button = document.createElement("button");
     button.type = "button";
     button.className = "line-status";
     button.textContent = STATUS_MARK[line.status] || STATUS_MARK.not_started;
     button.disabled = !!state.readOnly;
-    button.addEventListener("click", function () {
+    button.addEventListener("click", function (ev) {
+      ev.stopPropagation();
       cycleLine(piece.id, line.n, line.status);
     });
     card.appendChild(button);
+    if (cue) {
+      card.addEventListener("click", function (ev) {
+        var target = ev.target;
+        if (target && target.closest && target.closest(".line-status, .line-sheet, .line-loop, .line-play")) return;
+        if (window.PianoVideoUi) PianoVideoUi.playLine(cue.lineIndex);
+      });
+    }
     return card;
   }
 
@@ -1610,6 +1672,13 @@
   function boot() {
     bindLog();
     bindPiece();
+    if (window.PianoVideoUi && typeof PianoVideoUi.install === "function") {
+      PianoVideoUi.install({
+        onCatalog: function () {
+          if (pieceIdFromHash() && state.doc) paint();
+        }
+      });
+    }
     if (window.AudioUi && typeof AudioUi.install === "function") {
       AudioUi.install({
         getDoc: function () { return state.doc; },
@@ -1625,6 +1694,15 @@
       if (state.doc && typeof PianoCore !== "undefined" && PianoCore.derive) paint();
       else route();
     });
+    if (window.__PIANO_PREVIEW_DOC && typeof window.__PIANO_PREVIEW_DOC === "object") {
+      state.doc = window.__PIANO_PREVIEW_DOC;
+      state.demo = true;
+      state.readOnly = false;
+      state.dirty = false;
+      setSync("Demo");
+      paint();
+      return;
+    }
     if (!coreReady()) {
       setSync("Not synced");
       route();
