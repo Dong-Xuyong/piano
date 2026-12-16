@@ -1,0 +1,25 @@
+# Piece page video player
+
+Phone first (412×915). On iPad (820×1180) the same sheet is centered and capped at 640px wide.
+
+## Panel
+
+A bar fixed to the bottom of `#/piece/…`. Mini: a 112×63 video, the title, a 46px play button, and a 46px expand button. Expand slides the sheet up: 16:9 video, title, seek row (current and total time), then −5s, play/pause, +5s, speed, and collapse. Buttons are 46px circles with 24px SVG icons.
+
+One YouTube IFrame API player (`#yt-player`) is created once and never moved or rebuilt. Re-rendering the piece page only updates cards. A new piece calls `cueVideoById`; a section tap calls `seekTo` and `playVideo`.
+
+## Sections and time
+
+`data/videos.json` is static app data. It is not written into `piano.json` and does not change CONTRACT.md.
+
+A cue matches a line by its label (`Bars 1-5`, dash style ignored) or, if that misses, by the bar range (`1-5`). The card shows that start time. Tapping the card or its ▶ seeks there and plays. The line under the playhead is highlighted and shows a loop button. Loop runs from that start to the cue's `end`, or to the next cue's start when `end` is omitted, then seeks back. The status button, Record, and Upload are unchanged.
+
+With a video, the sheet image sits in a collapsed Sheet disclosure so the player leads. With no video, the bar says "No video yet", the iframe stays hidden and paused, and the sheet images stay open as they do today.
+
+## Speeds
+
+The speed control lists only 0.5×, 0.75×, and 1× that `getAvailablePlaybackRates()` actually returns, and sets them with `setPlaybackRate`. Before that list arrives, only 1× is shown.
+
+## Videos
+
+Entries are added only when a tutorial is confirmed. The Comptine row is `provisional: true`: the piece id matches the live log (G signature, 4/4, printed 96, lines 1–5 / 6–9 / 10–13), and the video is a public hands-plus-falling-notes tutorial. Starts are counted from the first downbeat at 2.5s per bar. A lead still has to confirm the video and every timestamp.

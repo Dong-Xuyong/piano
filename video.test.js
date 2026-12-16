@@ -1,0 +1,123 @@
+var assert = require("assert");
+var fs = require("fs");
+var path = require("path");
+var Video = require("./video.js");
+
+var lines = [
+  { n: 1, bars: "1-5" },
+  { n: 2, bars: "6-9" },
+  { n: 3, bars: "10-13" },
+  { n: 4, bars: "14-17" }
+];
+
+var entry = Video.parseCatalog({
+  comptine: {
+    videoId: "0kjsyGOa8to",
+    title: "Comptine",
+    channel: "Nocturno Piano",
+    provisional: true,
+    sections: [
+      { label: "Bars 10–13", start: 22.5, end: 32.5 },
+      { label: "Bars 1-5", start: 0, end: 12.5 },
+      { label: "Intro", bars: "6-9", start: 12.5 }
+    ]
+  },
+  bad: { videoId: "nope", sections: [{ label: "Bars 1-5", start: 0 }] },
+  "river-flows-in-you": {
+    videoId: "abcdefghijk",
+    sections: [{ label: "Bars 1-4", start: 3 }]
+  }
+}).comptine;
+
+assert.ok(entry, "catalog keeps a real video id");
+assert.strictEqual(entry.provisional, true);
+assert.strictEqual(entry.sections[0].label, "Bars 1-5", "sections sort by start");
+assert.strictEqual(Video.parseCatalog({ x: { videoId: "short", sections: [] } }).x, undefined);
+
+var mapped = Video.mapLines(lines, entry);
+assert.strictEqual(mapped.cues.length, 3, "three lines match");
+assert.strictEqual(mapped.cues[0].lineIndex, 0);
+assert.strictEqual(mapped.cues[0].start, 0);
+assert.strictEqual(mapped.cues[1].lineIndex, 1, "bar range matches when the label does not");
+assert.strictEqual(mapped.cues[1].start, 12.5);
+assert.strictEqual(mapped.cues[1].end, undefined, "omitted end stays omitted");
+assert.strictEqual(mapped.cues[2].lineIndex, 2, "en dash label matches Bars 10-13");
+assert.strictEqual(mapped.cues[2].start, 22.5);
+assert.strictEqual(mapped.byLine[3], null, "Bars 14-17 has no cue");
+assert.strictEqual(Video.cueOnLine(mapped, 2).playIndex, 2);
+
+assert.deepStrictEqual(Video.loopBounds(mapped.cues, 0, 180), { start: 0, end: 12.5 }, "explicit end wins");
+assert.deepStrictEqual(
+  Video.loopBounds(mapped.cues, 1, 180),
+  { start: 12.5, end: 22.5 },
+  "missing end uses the next start"
+);
+var open = [{ start: 10 }, { start: 40 }];
+assert.deepStrictEqual(Video.loopBounds(open, 1, 90), { start: 40, end: 90 }, "last cue uses duration");
+assert.deepStrictEqual(Video.loopBounds(open, 1, 0), { start: 40, end: 40 }, "no duration stays put");
+
+assert.strictEqual(Video.indexAtTime(mapped.cues, -1), -1);
+assert.strictEqual(Video.indexAtTime(mapped.cues, 0), 0);
+assert.strictEqual(Video.indexAtTime(mapped.cues, 12.49), 0);
+assert.strictEqual(Video.indexAtTime(mapped.cues, 12.5), 1, "the boundary belongs to the next section");
+assert.strictEqual(Video.indexAtTime(mapped.cues, 30), 2);
+assert.strictEqual(Video.shouldLoop(mapped.cues, 0, 12.5, 180), true);
+assert.strictEqual(Video.shouldLoop(mapped.cues, 0, 12.4, 180), false);
+assert.strictEqual(Video.loopCatch(mapped.cues, 12.5, 180), null, "a seek onto the next start stays there");
+assert.deepStrictEqual(
+  { start: Video.loopCatch(mapped.cues, 12.7, 180).start, end: Video.loopCatch(mapped.cues, 12.7, 180).end },
+  { start: 0, end: 12.5 },
+  "just past the end loops back"
+);
+assert.strictEqual(Video.loopCatch(mapped.cues, 30, 180), null, "deep inside a later section does not rewind");
+assert.strictEqual(Video.loopCatch(mapped.cues, 22.6, 180).start, 12.5);
+
+assert.deepStrictEqual(Video.supportedRates([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]), [0.5, 0.75, 1]);
+assert.deepStrictEqual(Video.supportedRates([1, 1.25, 1.5]), [1], "hide rates the video does not offer");
+assert.deepStrictEqual(Video.supportedRates([0.5, 1]), [0.5, 1]);
+assert.deepStrictEqual(Video.supportedRates([]), [1], "before metadata, only 1x");
+assert.deepStrictEqual(Video.supportedRates([2]), [1]);
+
+assert.strictEqual(Video.clampTime(-3, 10), 0);
+assert.strictEqual(Video.clampTime(4, 10), 4);
+assert.strictEqual(Video.clampTime(40, 10), 10);
+assert.strictEqual(Video.formatClock(0), "0:00");
+assert.strictEqual(Video.formatClock(12.5), "0:12");
+assert.strictEqual(Video.formatClock(125), "2:05");
+assert.strictEqual(Video.formatClock(3725), "1:02:05");
+
+var file = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "videos.json"), "utf8"));
+var live = Video.parseCatalog(file);
+var ids = Object.keys(live);
+assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete"], "only the provisional tutorial is filled in");
+assert.strictEqual(live["comptine-d-un-autre-ete"].provisional, true);
+assert.strictEqual(live["comptine-d-un-autre-ete"].videoId, "0kjsyGOa8to");
+assert.strictEqual(live["comptine-d-un-autre-ete"].channel, "Nocturno Piano");
+
+var comptineLines = [
+  { n: 1, bars: "1-5" },
+  { n: 2, bars: "6-9" },
+  { n: 3, bars: "10-13" },
+  { n: 4, bars: "14-17" },
+  { n: 5, bars: "18-21" },
+  { n: 6, bars: "22-24" },
+  { n: 7, bars: "25-27" },
+  { n: 8, bars: "28-31" },
+  { n: 9, bars: "32-35" },
+  { n: 10, bars: "36-39" },
+  { n: 11, bars: "40-43" },
+  { n: 12, bars: "44-46" },
+  { n: 13, bars: "47-48" },
+  { n: 14, bars: "49-50" },
+  { n: 15, bars: "51-53" }
+];
+var piece = Video.mapLines(comptineLines, Video.entryFor(live, "comptine-d-un-autre-ete"));
+assert.strictEqual(piece.cues.length, comptineLines.length, "every Comptine line has a start");
+assert.strictEqual(piece.cues[1].label, "Bars 6-9");
+assert.strictEqual(piece.cues[1].start, 12.5);
+assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 12.5, end: 22.5 });
+assert.strictEqual(Video.entryFor(live, "river-flows-in-you"), null);
+assert.strictEqual(Video.entryFor(live, "nuvole-bianche"), null);
+assert.strictEqual(Video.entryFor(live, "the-entertainer"), null);
+
+console.log("video.test.js ok");

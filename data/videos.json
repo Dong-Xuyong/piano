@@ -1,0 +1,26 @@
+{
+  "comptine-d-un-autre-ete": {
+    "videoId": "0kjsyGOa8to",
+    "title": "Comptine d'un autre été - Yann Tiersen (Synthesia + hands piano tutorial)",
+    "channel": "Nocturno Piano",
+    "provisional": true,
+    "timingNote": "Estimated from the printed 96 BPM in 4/4 (2.5 seconds a bar), counted from the first downbeat. The video's intro is not measured. Confirm the video and every start.",
+    "sections": [
+      { "label": "Bars 1-5", "start": 0, "end": 12.5 },
+      { "label": "Bars 6-9", "start": 12.5, "end": 22.5 },
+      { "label": "Bars 10-13", "start": 22.5, "end": 32.5 },
+      { "label": "Bars 14-17", "start": 32.5, "end": 42.5 },
+      { "label": "Bars 18-21", "start": 42.5, "end": 52.5 },
+      { "label": "Bars 22-24", "start": 52.5, "end": 60 },
+      { "label": "Bars 25-27", "start": 60, "end": 67.5 },
+      { "label": "Bars 28-31", "start": 67.5, "end": 77.5 },
+      { "label": "Bars 32-35", "start": 77.5, "end": 87.5 },
+      { "label": "Bars 36-39", "start": 87.5, "end": 97.5 },
+      { "label": "Bars 40-43", "start": 97.5, "end": 107.5 },
+      { "label": "Bars 44-46", "start": 107.5, "end": 115 },
+      { "label": "Bars 47-48", "start": 115, "end": 120 },
+      { "label": "Bars 49-50", "start": 120, "end": 125 },
+      { "label": "Bars 51-53", "start": 125, "end": 132.5 }
+    ]
+  }
+}
