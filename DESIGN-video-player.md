@@ -14,7 +14,9 @@ One YouTube IFrame API player (`#yt-player`) is created once and never moved or 
 
 A cue matches a line by its label (`Bars 1-5`, dash style ignored) or, if that misses, by the bar range (`1-5`). The card shows that start time. Tapping the card or its ▶ seeks there and plays. The line under the playhead is highlighted and shows a loop button. Loop runs from that start to the cue's `end`, or to the next cue's start when `end` is omitted, then seeks back. The status button, Record, and Upload are unchanged.
 
-With a video, the sheet image sits in a collapsed Sheet disclosure so the player leads. With no video, the bar says "No video yet", the iframe stays hidden and paused, and the sheet images stay open as they do today.
+With a video, the sheet image sits in a collapsed Sheet disclosure so the player leads. The expanded player also shows the current line, and full screen is the sheet only: the iframe stays mounted and playing, visually parked, unless Show video is on. With no video, the bar says "No video yet", the iframe stays hidden and paused, and the sheet images stay open as they do today.
+
+The highlight is the current bar, not the note. Comptine's grid is bar 1 at 1.62s and 2.393s per bar. Each bar is an equal column on that line's image until a `rects` entry gives a real rectangle. There is no MusicXML, MIDI, or ABC to follow a note.
 
 ## Speeds
 
@@ -22,4 +24,4 @@ The speed control lists only 0.5×, 0.75×, and 1× that `getAvailablePlaybackRa
 
 ## Videos
 
-Entries are added only when a tutorial is confirmed. Comptine uses Brook's pick, Epreme 02's Synthesia tutorial (`NN_oQPjZ_bk`), still `provisional: true`. Bar 1 is at 1.62s and bars are 2.393s; the panel shows that timing note on one line under the title.
+Entries are added only when a tutorial is confirmed. Comptine uses Brook's pick, Epreme 02's Synthesia tutorial (`NN_oQPjZ_bk`), still `provisional: true`. `bars` is `{ "firstBarStart": 1.62, "secondsPerBar": 2.393 }`. Optional `starts` replaces that grid, and optional `rects` maps a bar number to `{x,y,w,h}` fractions of its line image.

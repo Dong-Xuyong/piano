@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Encode+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="dong-ui/theme.css" />
   <link rel="stylesheet" href="/ui/shell.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="dong-ui/theme.js"></script>
 </head>
@@ -89,6 +89,15 @@
       </button>
       <p id="vp-empty" class="vp-empty" hidden>No video yet</p>
       <p id="vp-note" class="vp-note" hidden></p>
+      <div id="vp-score" class="vp-score" hidden>
+        <p id="vp-bar-label" class="vp-bar-label">Bar</p>
+        <div id="vp-score-scroll" class="vp-score-scroll">
+          <div id="vp-score-stage" class="vp-score-stage">
+            <img id="vp-score-img" class="vp-score-img" alt="" hidden />
+            <div id="vp-cols" class="vp-cols"></div>
+          </div>
+        </div>
+      </div>
       <div class="vp-seek">
         <span id="vp-now" class="vp-time">0:00</span>
         <div id="vp-bar" class="vp-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
@@ -102,17 +111,21 @@
         <button type="button" id="vp-play" class="vp-icon vp-play" aria-label="Play"></button>
         <button type="button" id="vp-fwd" class="vp-icon" aria-label="Forward 5 seconds"></button>
         <div id="vp-rates" class="vp-rates" role="group" aria-label="Playback speed"></div>
+        <button type="button" id="vp-loop" class="vp-icon" aria-label="Loop section" aria-pressed="false" hidden></button>
+        <button type="button" id="vp-video" class="vp-rate" aria-label="Show video" aria-pressed="false" hidden>Video</button>
+        <button type="button" id="vp-full" class="vp-icon" aria-label="Full screen" hidden></button>
+        <button type="button" id="vp-exit" class="vp-icon" aria-label="Exit full screen" hidden></button>
         <button type="button" id="vp-toggle" class="vp-icon" aria-label="Expand player" aria-expanded="false"></button>
       </div>
     </div>
   </div>
   <script src="dong-ui/gh-sync.js"></script>
-  <script src="video.js?v=1"></script>
+  <script src="video.js?v=2"></script>
   <script src="core.js?v=5"></script>
   <script src="audio-rules.js?v=1"></script>
   <script src="audio-analyze.js?v=1"></script>
   <script src="audio-ui.js?v=1"></script>
-  <script src="video-ui.js?v=2"></script>
-  <script src="app.js?v=6"></script>
+  <script src="video-ui.js?v=3"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

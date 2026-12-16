@@ -25,6 +25,11 @@
   var timer = null;
   var onCatalog = null;
   var bound = false;
+  var fillWanted = false;
+  var showVideo = false;
+  var images = {};
+  var scoreKey = "";
+  var scoreBar = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -65,6 +70,12 @@
     }
     if (name === "loop") {
       return svgEl(["M7 7h8V4l4 4-4 4V9H7a3 3 0 0 0-3 3H2a5 5 0 0 1 5-5zm10 10H9v3l-4-4 4-4v3h8a3 3 0 0 0 3-3h2a5 5 0 0 1-5 5z"]);
+    }
+    if (name === "full") {
+      return svgEl(["M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z"]);
+    }
+    if (name === "close") {
+      return svgEl(["M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"]);
     }
     return svgEl(["M7.4 14.6 12 10l4.6 4.6L18 13.2l-6-6-6 6z"]);
   }
@@ -231,6 +242,8 @@
     paintTransport();
     paintBar();
     if (video) renderRates();
+    paintFillButtons();
+    paintScore();
   }
 
   function applyCardState() {
@@ -245,6 +258,8 @@
       var loop = card.querySelector(".line-loop");
       if (loop) loop.setAttribute("aria-pressed", on && loopOn ? "true" : "false");
     }
+    var loopBtn = $("vp-loop");
+    if (loopBtn) loopBtn.setAttribute("aria-pressed", loopOn ? "true" : "false");
   }
 
   function pause() {
@@ -340,6 +355,7 @@
     }
     paintBar();
     applyCardState();
+    paintScore();
   }
 
   function seekAbs(t, andPlay) {
@@ -417,6 +433,174 @@
     if (!window.PianoVideo) return;
     time = PianoVideo.clampTime(r * (dur || 0), dur);
     paintBar();
+    paintScore();
+  }
+
+  function nativeFill() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function paintFillButtons() {
+    var root = $("vp");
+    var on = !!(root && root.classList.contains("is-fill"));
+    setHidden($("vp-loop"), !on);
+    setHidden($("vp-video"), !on);
+    setHidden($("vp-exit"), !on);
+    setHidden($("vp-full"), on || !expanded || !entry());
+    var videoBtn = $("vp-video");
+    if (videoBtn) {
+      videoBtn.setAttribute("aria-pressed", showVideo ? "true" : "false");
+      videoBtn.setAttribute("aria-label", showVideo ? "Hide video" : "Show video");
+    }
+    var loopBtn = $("vp-loop");
+    if (loopBtn) loopBtn.setAttribute("aria-pressed", loopOn ? "true" : "false");
+  }
+
+  function applyFill() {
+    var root = $("vp");
+    if (!root) return;
+    var native = nativeFill();
+    var on = !!(fillWanted || native === root);
+    if (!on) {
+      fillWanted = false;
+      showVideo = false;
+    }
+    root.classList.toggle("is-fill", on);
+    root.classList.toggle("is-show-video", !!(on && showVideo));
+    document.body.classList.toggle("vp-fill", on);
+    paintFillButtons();
+    paintScore();
+  }
+
+  function enterFill() {
+    if (!entry()) return;
+    expanded = true;
+    fillWanted = true;
+    showVideo = false;
+    renderChrome();
+    var root = $("vp");
+    var req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!req) {
+      applyFill();
+      return;
+    }
+    try {
+      var pending = req.call(root);
+      if (pending && typeof pending.then === "function") {
+        pending.then(function () { applyFill(); }, function () { applyFill(); });
+      } else {
+        applyFill();
+      }
+    } catch (err) {
+      applyFill();
+    }
+  }
+
+  function exitFill() {
+    fillWanted = false;
+    showVideo = false;
+    var native = nativeFill();
+    var exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (native && exit) {
+      try {
+        var pending = exit.call(document);
+        if (pending && typeof pending.catch === "function") pending.catch(function () {});
+      } catch (err) {}
+    }
+    applyFill();
+  }
+
+  function onFullChange() {
+    if (!nativeFill()) fillWanted = false;
+    applyFill();
+  }
+
+  function noteImage(path, url) {
+    if (!path || !url) return;
+    images[path] = url;
+    var img = $("vp-score-img");
+    if (img && img.getAttribute("data-path") === path) {
+      img.src = url;
+      setHidden(img, false);
+    }
+  }
+
+  function paintScore() {
+    var root = $("vp");
+    var box = $("vp-score");
+    if (!root || !box || !window.PianoVideo) return;
+    var video = entry();
+    var map = video && video.bars;
+    var showScore = !!(map && currentPiece && (expanded || root.classList.contains("is-fill")));
+    setHidden(box, !showScore);
+    if (!showScore) return;
+    var lines = currentPiece.lines || [];
+    var spot = PianoVideo.followAt(lines, map, time);
+    var line = spot.lineIndex >= 0 ? lines[spot.lineIndex] : null;
+    if (!line && lines.length) line = lines[spot.bar ? lines.length - 1 : 0];
+    var text = spot.bar ? "Bar " + spot.bar : "Before bar 1";
+    if (line && line.bars) text += " \u00b7 Bars " + line.bars;
+    var label = $("vp-bar-label");
+    if (label) label.textContent = text;
+    var stage = $("vp-score-stage");
+    if (stage) stage.setAttribute("aria-label", text);
+    var key = (currentPiece.id || "") + ":" + (line && line.n != null ? line.n : "-");
+    var cols = $("vp-cols");
+    if (key !== scoreKey) {
+      scoreKey = key;
+      scoreBar = null;
+      var img = $("vp-score-img");
+      var path = line && line.image ? line.image : "";
+      if (img) {
+        img.setAttribute("data-path", path);
+        img.alt = line && line.bars ? "Bars " + line.bars : "Sheet";
+        if (path && images[path]) {
+          img.src = images[path];
+          setHidden(img, false);
+        } else {
+          img.removeAttribute("src");
+          setHidden(img, true);
+        }
+      }
+      if (cols) {
+        while (cols.firstChild) cols.removeChild(cols.firstChild);
+        var list = line ? PianoVideo.columnsForLine(line, map) : [];
+        var i;
+        for (i = 0; i < list.length; i++) {
+          var col = document.createElement("div");
+          col.className = "vp-col";
+          col.setAttribute("data-bar", String(list[i].bar));
+          col.setAttribute("data-placed", list[i].placed);
+          col.style.left = (list[i].x * 100) + "%";
+          col.style.top = (list[i].y * 100) + "%";
+          col.style.width = (list[i].w * 100) + "%";
+          col.style.height = (list[i].h * 100) + "%";
+          var num = document.createElement("span");
+          num.textContent = String(list[i].bar);
+          col.appendChild(num);
+          cols.appendChild(col);
+        }
+      }
+    }
+    if (spot.bar !== scoreBar) {
+      scoreBar = spot.bar;
+      var nodes = cols ? cols.querySelectorAll(".vp-col") : [];
+      var j;
+      var active = null;
+      for (j = 0; j < nodes.length; j++) {
+        var mark = Number(nodes[j].getAttribute("data-bar")) === spot.bar;
+        nodes[j].classList.toggle("is-current", mark);
+        if (mark) active = nodes[j];
+      }
+      var scroller = $("vp-score-scroll");
+      if (active && scroller) {
+        var ar = active.getBoundingClientRect();
+        var sr = scroller.getBoundingClientRect();
+        if (ar.left < sr.left || ar.right > sr.right) {
+          scroller.scrollLeft += ar.left - sr.left - (sr.width - ar.width) / 2;
+        }
+      }
+    }
   }
 
   function bind() {
@@ -434,6 +618,9 @@
     $("vp-back").appendChild(icon("back"));
     $("vp-fwd").appendChild(icon("fwd"));
     $("vp-toggle").appendChild(icon("chevron"));
+    $("vp-full").appendChild(icon("full"));
+    $("vp-exit").appendChild(icon("close"));
+    $("vp-loop").appendChild(icon("loop"));
 
     $("vp-title-btn").addEventListener("click", function () {
       expanded = !expanded;
@@ -446,6 +633,21 @@
     play.addEventListener("click", togglePlay);
     $("vp-back").addEventListener("click", function () { nudge(-5); });
     $("vp-fwd").addEventListener("click", function () { nudge(5); });
+    $("vp-full").addEventListener("click", enterFill);
+    $("vp-exit").addEventListener("click", exitFill);
+    $("vp-loop").addEventListener("click", function () { toggleLoop(); });
+    $("vp-video").addEventListener("click", function () {
+      if (!root.classList.contains("is-fill")) return;
+      showVideo = !showVideo;
+      applyFill();
+    });
+    document.addEventListener("fullscreenchange", onFullChange);
+    document.addEventListener("webkitfullscreenchange", onFullChange);
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape" || !root.classList.contains("is-fill")) return;
+      if (nativeFill()) return;
+      exitFill();
+    });
 
     var bar = $("vp-bar");
     bar.addEventListener("pointerdown", function (ev) {
@@ -481,6 +683,9 @@
     if (!root) return;
     if (!piece) {
       currentPiece = null;
+      scoreKey = "";
+      scoreBar = null;
+      exitFill();
       root.hidden = true;
       document.body.classList.remove("vp-open", "vp-mini");
       pause();
@@ -495,6 +700,9 @@
       loopOn = false;
       time = 0;
       playing = false;
+      scoreKey = "";
+      scoreBar = null;
+      if (fillWanted || root.classList.contains("is-fill")) exitFill();
     }
     root.hidden = false;
     renderChrome();
@@ -523,7 +731,7 @@
   function install(opts) {
     onCatalog = opts && opts.onCatalog;
     bind();
-    fetch("data/videos.json?v=2", { cache: "no-store" }).then(function (res) {
+    fetch("data/videos.json?v=3", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return {};
       return res.json();
     }).then(function (json) {
@@ -542,6 +750,7 @@
     playLine: playLine,
     toggleLoop: toggleLoop,
     applyCardState: applyCardState,
+    noteImage: noteImage,
     icon: icon
   };
 })();
