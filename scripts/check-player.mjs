@@ -19,6 +19,7 @@ function line(n, bars) {
 
 const bars = ["1-5", "6-9", "10-13", "14-17", "18-21", "22-24", "25-27", "28-31", "32-35", "36-39", "40-43", "44-46", "47-48", "49-50", "51-53"];
 const riverRanges = ["1-4", "5-8", "9-11", "12-13", "14-15", "16-17", "18-19", "20-22", "23-25", "26-27", "28-29", "30-31", "32-35", "36-38", "39-41", "42-43", "44-45", "46-47", "48-50", "51-53", "54-57"];
+const nuvoleRanges = ["1-4", "5-7", "8-10", "11-13", "14-16", "17-19", "20-22", "23-25", "26-28", "29-31", "32-34", "35-37", "38-40", "41-43", "44-46", "47-49", "50-52", "53-57", "58-61", "62-64", "65-67", "68-70", "71-73", "74-76", "77-79", "80-82", "83-85", "86-88", "89-91", "92-94"];
 const doc = {
   version: 1,
   schemaVersion: 2,
@@ -44,6 +45,15 @@ const doc = {
       scoreBpm: 70,
       sections: [],
       lines: riverRanges.map(function (range, i) { return line(i + 1, range); }),
+      tempoLog: []
+    },
+    "nuvole-bianche": {
+      title: "Nuvole Bianche",
+      composer: "Ludovico Einaudi",
+      status: "learning",
+      targetBpm: 60,
+      sections: [],
+      lines: nuvoleRanges.map(function (range, i) { return line(i + 1, range); }),
       tempoLog: []
     },
     "preview-scale": {
@@ -345,6 +355,38 @@ async function river(browser) {
   await page.close();
 }
 
+async function nuvole(browser) {
+  const page = await browser.newPage();
+  const errors = await prepare(page, 412, 915);
+  await openPiece(page, "nuvole-bianche");
+  await page.waitForSelector(".line-play");
+  await page.waitForFunction(function () { return window.__yt && window.__yt.ready; });
+  const plays = await page.locator(".line-play").count();
+  if (plays !== 30) throw new Error("Nuvole lines with a time: " + plays);
+  await page.locator("#vp-toggle").click();
+  await page.waitForSelector("#vp.is-open");
+  await page.locator("#vp-full").click();
+  await page.waitForSelector("#vp.is-fill:not(.is-show-video)");
+  await page.evaluate(function () {
+    window.__yt.dur = 400;
+    window.__yt.time = 168;
+  });
+  await page.waitForSelector(".vp-col.is-current[data-bar='44']");
+  await page.waitForFunction(function () {
+    var text = document.getElementById("vp-bar-label").textContent;
+    return text.indexOf("Bar 44") >= 0 && text.indexOf("44-46") >= 0;
+  });
+  await page.waitForTimeout(250);
+  await shot(page, "player-fill-nuvole-168");
+  await page.evaluate(function () { window.__yt.time = 214; });
+  await page.waitForSelector(".vp-col.is-current[data-bar='55']");
+  await page.waitForFunction(function () {
+    return document.getElementById("vp-bar-label").textContent.indexOf("Bar 55") >= 0;
+  });
+  if (errors.length) throw new Error(errors.join("\n"));
+  await page.close();
+}
+
 async function landscape(browser) {
   const page = await browser.newPage();
   const errors = await prepare(page, 915, 412);
@@ -374,6 +416,7 @@ const browser = await chromium.launch({
 try {
   await phone(browser);
   await river(browser);
+  await nuvole(browser);
   await landscape(browser);
   await ipad(browser);
   console.log("player check ok");

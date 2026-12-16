@@ -89,7 +89,7 @@ assert.strictEqual(Video.formatClock(3725), "1:02:05");
 var file = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "videos.json"), "utf8"));
 var live = Video.parseCatalog(file);
 var ids = Object.keys(live);
-assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete", "river-flows-in-you"]);
+assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete", "river-flows-in-you", "nuvole-bianche"]);
 assert.strictEqual(live["comptine-d-un-autre-ete"].provisional, true);
 assert.strictEqual(live["comptine-d-un-autre-ete"].videoId, "NN_oQPjZ_bk");
 assert.strictEqual(live["comptine-d-un-autre-ete"].channel, "Epreme 02");
@@ -133,7 +133,6 @@ assert.strictEqual(piece.cues[1].end, 23.2);
 assert.strictEqual(piece.cues[0].start, 1.6);
 assert.strictEqual(piece.cues[14].end, 128.4);
 assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 13.6, end: 23.2 });
-assert.strictEqual(Video.entryFor(live, "nuvole-bianche"), null);
 assert.strictEqual(Video.entryFor(live, "the-entertainer"), null);
 
 var grid = live["comptine-d-un-autre-ete"].bars;
@@ -208,5 +207,52 @@ assert.strictEqual(at70.label, "Bars 18-19");
 assert.strictEqual(at70.lineIndex, 6);
 assert.strictEqual(at70.columns[0].bar, 18);
 assert.strictEqual(at70.columns[0].placed, "even");
+
+var repeated = Video.parseBarMap({
+  end: 20,
+  timeline: [[1, 0], [2, 4], [1, 8], [2, 12]]
+});
+assert.strictEqual(Video.barAtTime(repeated, 3), 1);
+assert.strictEqual(Video.barAtTime(repeated, 5), 2);
+assert.strictEqual(Video.barAtTime(repeated, 8), 1, "the repeat is bar 1 again");
+assert.strictEqual(Video.barAtTime(repeated, 11.9), 1);
+assert.strictEqual(Video.barAtTime(repeated, 12), 2);
+assert.strictEqual(Video.barAtTime(repeated, 20), null);
+assert.strictEqual(Video.followAt([{ bars: "1-2" }], repeated, 9).bar, 1);
+
+var nuvole = live["nuvole-bianche"];
+var nuvoleRanges = ["1-4", "5-7", "8-10", "11-13", "14-16", "17-19", "20-22", "23-25", "26-28", "29-31", "32-34", "35-37", "38-40", "41-43", "44-46", "47-49", "50-52", "53-57", "58-61", "62-64", "65-67", "68-70", "71-73", "74-76", "77-79", "80-82", "83-85", "86-88", "89-91", "92-94"];
+var nuvoleLines = nuvoleRanges.map(function (range, i) { return { n: i + 1, bars: range }; });
+assert.strictEqual(nuvole.videoId, "4VR-6AS0-l4");
+assert.strictEqual(nuvole.title, "Ludovico Einaudi - Nuvole Bianche");
+assert.strictEqual(nuvole.channel, "Rousseau");
+assert.strictEqual(nuvole.provisional, true);
+assert.strictEqual(nuvole.bars.end, 372);
+assert.strictEqual(nuvole.bars.timeline.length, 102);
+var bar44s = nuvole.bars.timeline.filter(function (row) { return row[0] === 44; });
+assert.strictEqual(bar44s.length, 2, "bar 44 is played twice");
+assert.strictEqual(Video.barAtTime(nuvole.bars, 168), 44);
+assert.strictEqual(Video.barAtTime(nuvole.bars, 156.62), 44);
+assert.strictEqual(Video.barAtTime(nuvole.bars, 214), 55);
+assert.strictEqual(Video.barAtTime(nuvole.bars, 372), null);
+var nuvoleMapped = Video.mapLines(nuvoleLines, nuvole);
+var nuvoleMiss = [];
+for (ci = 0; ci < nuvoleLines.length; ci++) {
+  if (!nuvoleMapped.byLine[ci]) nuvoleMiss.push("Bars " + nuvoleLines[ci].bars);
+}
+assert.deepStrictEqual(nuvoleMiss, [], "every Nuvole line gets a time");
+assert.strictEqual(nuvoleMapped.cues[0].start, 5.07);
+assert.strictEqual(nuvoleMapped.cues[0].end, 33.99);
+var line44 = Video.cueOnLine(nuvoleMapped, 14);
+assert.strictEqual(line44.label, "Bars 44-46");
+assert.strictEqual(line44.start, 156.62);
+assert.strictEqual(line44.end, 164.7, "loop stays on the first pass");
+assert.strictEqual(nuvoleMapped.cues[nuvoleMapped.cues.length - 1].end, 372);
+var atRepeat = Video.followAt(nuvoleLines, nuvole.bars, 168);
+assert.strictEqual(atRepeat.bar, 44);
+assert.strictEqual(atRepeat.label, "Bars 44-46");
+var at55 = Video.followAt(nuvoleLines, nuvole.bars, 214);
+assert.strictEqual(at55.bar, 55);
+assert.strictEqual(at55.label, "Bars 53-57");
 
 console.log("video.test.js ok");
