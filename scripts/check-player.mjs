@@ -144,6 +144,9 @@ async function phone(browser) {
 
   await page.locator("#vp-toggle").click();
   await page.waitForSelector("#vp.is-open");
+  await page.waitForSelector("#vp-note:not([hidden])");
+  const timing = await page.locator("#vp-note").innerText();
+  if (timing.indexOf("Original key") < 0) throw new Error("timing note missing: " + timing);
   await page.waitForTimeout(250);
   await shot(page, "player-phone-expanded");
 
@@ -151,7 +154,7 @@ async function phone(browser) {
     document.querySelector(".line-card[data-cue-index='1']").scrollIntoView({ block: "start" });
   });
   await page.locator(".line-card[data-cue-index='1'] .line-bars").click();
-  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 12.5) < 0.05; });
+  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
   await page.waitForSelector(".line-card[data-cue-index='1'].is-playing");
   const playingText = await page.locator(".line-card.is-playing .line-bars").innerText();
   if (playingText.indexOf("6-9") < 0) throw new Error("highlighted " + playingText);
@@ -160,8 +163,8 @@ async function phone(browser) {
   await page.locator(".line-card.is-playing .line-loop").click();
   const pressed = await page.locator(".line-card.is-playing .line-loop").getAttribute("aria-pressed");
   if (pressed !== "true") throw new Error("loop did not turn on");
-  await page.evaluate(function () { window.__yt.time = 22.6; });
-  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 12.5) < 0.05; });
+  await page.evaluate(function () { window.__yt.time = 23.4; });
+  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
 
   const beforeStatus = await page.evaluate(function () { return window.__yt.time; });
   await page.evaluate(function () {
@@ -239,7 +242,7 @@ async function ipad(browser) {
     document.querySelector(".line-card[data-cue-index='1']").scrollIntoView({ block: "start" });
   });
   await page.locator(".line-card[data-cue-index='1'] .line-play").click();
-  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 12.5) < 0.05; });
+  await page.waitForFunction(function () { return Math.abs(window.__yt.time - 13.6) < 0.05; });
   await page.waitForSelector(".line-card.is-playing");
   await page.waitForTimeout(250);
   await shot(page, "player-ipad-expanded");

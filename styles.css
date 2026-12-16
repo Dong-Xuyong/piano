@@ -1003,6 +1003,16 @@ a:focus-visible {
   font-size: 0.85rem;
 }
 
+.vp-note {
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vp.is-open .vp-note { margin-top: -0.2rem; }
+
 .vp-empty {
   padding: 1.4rem 0.75rem;
   border-radius: 12px;

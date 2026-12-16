@@ -91,8 +91,16 @@ var live = Video.parseCatalog(file);
 var ids = Object.keys(live);
 assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete"], "only the provisional tutorial is filled in");
 assert.strictEqual(live["comptine-d-un-autre-ete"].provisional, true);
-assert.strictEqual(live["comptine-d-un-autre-ete"].videoId, "0kjsyGOa8to");
-assert.strictEqual(live["comptine-d-un-autre-ete"].channel, "Nocturno Piano");
+assert.strictEqual(live["comptine-d-un-autre-ete"].videoId, "NN_oQPjZ_bk");
+assert.strictEqual(live["comptine-d-un-autre-ete"].channel, "Epreme 02");
+assert.strictEqual(
+  live["comptine-d-un-autre-ete"].title,
+  "Comptine d'un autre été - Amélie (Synthesia) [Piano Tutorial]"
+);
+assert.ok(
+  live["comptine-d-un-autre-ete"].timingNote.indexOf("Original key") === 0,
+  "timing note is kept"
+);
 
 var comptineLines = [
   { n: 1, bars: "1-5" },
@@ -113,9 +121,18 @@ var comptineLines = [
 ];
 var piece = Video.mapLines(comptineLines, Video.entryFor(live, "comptine-d-un-autre-ete"));
 assert.strictEqual(piece.cues.length, comptineLines.length, "every Comptine line has a start");
+var unmatched = [];
+var ci;
+for (ci = 0; ci < comptineLines.length; ci++) {
+  if (!piece.byLine[ci]) unmatched.push("Bars " + comptineLines[ci].bars);
+}
+assert.deepStrictEqual(unmatched, [], "every app bar range gets a time");
 assert.strictEqual(piece.cues[1].label, "Bars 6-9");
-assert.strictEqual(piece.cues[1].start, 12.5);
-assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 12.5, end: 22.5 });
+assert.strictEqual(piece.cues[1].start, 13.6);
+assert.strictEqual(piece.cues[1].end, 23.2);
+assert.strictEqual(piece.cues[0].start, 1.6);
+assert.strictEqual(piece.cues[14].end, 128.4);
+assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 13.6, end: 23.2 });
 assert.strictEqual(Video.entryFor(live, "river-flows-in-you"), null);
 assert.strictEqual(Video.entryFor(live, "nuvole-bianche"), null);
 assert.strictEqual(Video.entryFor(live, "the-entertainer"), null);

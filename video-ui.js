@@ -210,12 +210,19 @@
     if (channel) channel.textContent = video ? (video.channel || "") : "";
     var note = $("vp-note");
     if (note) {
-      if (video && video.provisional && expanded) {
+      var text = "";
+      if (video && expanded) {
+        if (video.timingNote) text = video.timingNote;
+        else if (video.provisional) text = "Provisional times. A lead still needs to confirm them.";
+      }
+      if (text) {
         note.hidden = false;
-        note.textContent = "Provisional times. A lead still needs to confirm them.";
+        note.textContent = text;
+        note.title = text;
       } else {
         note.hidden = true;
         note.textContent = "";
+        note.removeAttribute("title");
       }
     }
     var empty = $("vp-empty");
@@ -516,7 +523,7 @@
   function install(opts) {
     onCatalog = opts && opts.onCatalog;
     bind();
-    fetch("data/videos.json?v=1", { cache: "no-store" }).then(function (res) {
+    fetch("data/videos.json?v=2", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return {};
       return res.json();
     }).then(function (json) {
