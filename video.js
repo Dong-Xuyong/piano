@@ -126,11 +126,29 @@
     return Object.keys(out).length ? out : null;
   }
 
-  // bars is { firstBarStart, secondsPerBar } and/or { starts: [bar1, bar2, ...] }.
+  // Playback order. A repeated bar appears twice. Each row is [bar, startSeconds].
+  function parseTimeline(raw) {
+    if (!Array.isArray(raw)) return null;
+    var out = [];
+    var i;
+    for (i = 0; i < raw.length; i++) {
+      var row = raw[i];
+      if (!Array.isArray(row) || row.length < 2) continue;
+      var bar = Number(row[0]);
+      var start = Number(row[1]);
+      if (!isNum(bar) || bar < 1 || !isNum(start) || start < 0) continue;
+      out.push([Math.round(bar), start]);
+    }
+    return out.length ? out : null;
+  }
+
+  // bars is a timeline, a starts list, or { firstBarStart, secondsPerBar }.
   // end is optional, the time the last bar finishes. rects are optional fractions.
   function parseBarMap(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     var map = {};
+    var timeline = parseTimeline(raw.timeline);
+    if (timeline) map.timeline = timeline;
     var starts = [];
     if (Array.isArray(raw.starts)) {
       var i;
@@ -150,7 +168,7 @@
     if (rects) map.rects = rects;
     var end = Number(raw.end);
     if (isNum(end) && end > 0) map.end = end;
-    if (!map.starts && !isNum(map.firstBarStart)) return null;
+    if (!map.timeline && !map.starts && !isNum(map.firstBarStart)) return null;
     return map;
   }
 
@@ -167,6 +185,16 @@
   function barAtTime(map, time) {
     if (!map || !isNum(time)) return null;
     if (isNum(map.end) && time >= map.end) return null;
+    if (Array.isArray(map.timeline) && map.timeline.length) {
+      if (time + 0.001 < map.timeline[0][1]) return null;
+      var bar = null;
+      var t;
+      for (t = 0; t < map.timeline.length; t++) {
+        if (map.timeline[t][1] <= time + 0.001) bar = map.timeline[t][0];
+        else break;
+      }
+      return bar;
+    }
     if (Array.isArray(map.starts) && map.starts.length) {
       if (time + 0.001 < map.starts[0]) return null;
       var found = 1;
