@@ -127,7 +127,7 @@
   }
 
   // bars is { firstBarStart, secondsPerBar } and/or { starts: [bar1, bar2, ...] }.
-  // rects are optional fractions of that bar's line image.
+  // end is optional, the time the last bar finishes. rects are optional fractions.
   function parseBarMap(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     var map = {};
@@ -148,6 +148,8 @@
     }
     var rects = parseRects(raw.rects);
     if (rects) map.rects = rects;
+    var end = Number(raw.end);
+    if (isNum(end) && end > 0) map.end = end;
     if (!map.starts && !isNum(map.firstBarStart)) return null;
     return map;
   }
@@ -164,6 +166,7 @@
 
   function barAtTime(map, time) {
     if (!map || !isNum(time)) return null;
+    if (isNum(map.end) && time >= map.end) return null;
     if (Array.isArray(map.starts) && map.starts.length) {
       if (time + 0.001 < map.starts[0]) return null;
       var found = 1;
