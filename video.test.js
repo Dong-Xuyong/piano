@@ -310,4 +310,72 @@ var at21 = Video.followAt(entertainerLines, entertainer.bars, 60);
 assert.strictEqual(at21.bar, 21);
 assert.strictEqual(at21.label, "Bars 17-21");
 
+var secondPass = Video.passAt(repeated, 9);
+assert.strictEqual(secondPass.bar, 1);
+assert.strictEqual(secondPass.start, 8);
+assert.strictEqual(secondPass.end, 12);
+assert.strictEqual(Video.passAt(repeated, 3).start, 0);
+assert.strictEqual(Video.passAt(repeated, 3).index, 0);
+assert.strictEqual(Video.passAt(repeated, 9).index, 2);
+
+var noteLayout = {
+  beats: 4,
+  lines: [{
+    n: 1,
+    bars: "1-2",
+    barlines: [0.1, 0.5, 0.9],
+    staffTop: 0.2,
+    staffBottom: 0.8,
+    head: 0.02,
+    onsets: { "1": [0.2, 0.35], "2": [0.6, 0.75] }
+  }]
+};
+var noteLines = [{ n: 1, bars: "1-2" }];
+var noteMap = { firstBarStart: 0, secondsPerBar: 4 };
+var justIn = Video.followAt(noteLines, noteMap, 0.2, noteLayout);
+assert.strictEqual(justIn.note.index, 0, "the first note is active from the barline");
+assert.strictEqual(justIn.note.x, 0.2);
+assert.strictEqual(justIn.columns[0].placed, "layout");
+assert.ok(Math.abs(justIn.columns[0].x - 0.1) < 1e-9);
+assert.ok(Math.abs(justIn.columns[0].w - 0.4) < 1e-9);
+var later = Video.followAt(noteLines, noteMap, 2.8, noteLayout);
+assert.strictEqual(later.note.bar, 1);
+assert.strictEqual(later.note.index, 1, "past the second notehead");
+assert.strictEqual(later.note.x, 0.35);
+var repeatLayout = {
+  beats: 4,
+  lines: [{
+    n: 1,
+    bars: "1-1",
+    barlines: [0, 1],
+    staffTop: 0.2,
+    staffBottom: 0.8,
+    head: 0.02,
+    onsets: { "1": [0.25, 0.7] }
+  }]
+};
+var restarted = Video.followAt([{ n: 1, bars: "1-1" }], repeated, 8.1, repeatLayout);
+assert.strictEqual(restarted.note.index, 0, "a repeat starts again at the first note");
+assert.ok(restarted.note.playhead < 0.25);
+
+var scoreLayout = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "score-layout.json"), "utf8"));
+var pieceIds = ["comptine-d-un-autre-ete", "river-flows-in-you", "nuvole-bianche", "the-entertainer"];
+for (ci = 0; ci < pieceIds.length; ci++) {
+  var laid = scoreLayout.pieces[pieceIds[ci]];
+  assert.ok(laid && laid.lines.length > 0, pieceIds[ci]);
+  var li;
+  for (li = 0; li < laid.lines.length; li++) {
+    var sys = laid.lines[li];
+    var sysSpan = Video.barSpan(sys);
+    assert.ok(sysSpan, pieceIds[ci] + " " + sys.bars);
+    assert.strictEqual(sys.barlines.length, sysSpan.last - sysSpan.first + 2, pieceIds[ci] + " line " + sys.n);
+    var bi;
+    for (bi = sysSpan.first; bi <= sysSpan.last; bi++) {
+      assert.ok(Array.isArray(sys.onsets[String(bi)]) && sys.onsets[String(bi)].length > 0, pieceIds[ci] + " bar " + bi);
+    }
+  }
+}
+assert.strictEqual(scoreLayout.pieces["river-flows-in-you"].lines[0].foldedExtraBarline, true);
+assert.strictEqual(scoreLayout.pieces["the-entertainer"].beats, 2);
+
 console.log("video.test.js ok");

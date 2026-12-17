@@ -212,38 +212,144 @@
     return index + 1;
   }
 
-  function columnsForLine(line, map) {
+  function layoutLineFor(layout, line) {
+    if (!layout || !line || !Array.isArray(layout.lines)) return null;
+    var i;
+    for (i = 0; i < layout.lines.length; i++) {
+      var item = layout.lines[i];
+      if (line.n != null && item.n === line.n) return item;
+      if (line.bars && item.bars === line.bars) return item;
+    }
+    return null;
+  }
+
+  function columnsForLine(line, map, layoutLine) {
     var span = barSpan(line);
     if (!span) return [];
     var count = span.last - span.first + 1;
     var cols = [];
+    var marks = layoutLine && Array.isArray(layoutLine.barlines) ? layoutLine.barlines : null;
+    var useLayout = !!(marks && marks.length === count + 1);
+    var top = useLayout && isNum(layoutLine.staffTop) ? layoutLine.staffTop : 0;
+    var bottom = useLayout && isNum(layoutLine.staffBottom) ? layoutLine.staffBottom : 1;
+    if (bottom <= top) bottom = top + 0.5;
     var b;
     for (b = span.first; b <= span.last; b++) {
       var rect = map && map.rects ? map.rects[String(b)] : null;
+      var at = b - span.first;
       if (rect) {
         cols.push({ bar: b, x: rect.x, y: rect.y, w: rect.w, h: rect.h, placed: "rect" });
+      } else if (useLayout) {
+        cols.push({
+          bar: b,
+          x: marks[at],
+          y: top,
+          w: marks[at + 1] - marks[at],
+          h: bottom - top,
+          placed: "layout"
+        });
       } else {
-        var at = b - span.first;
         cols.push({ bar: b, x: at / count, y: 0, w: 1 / count, h: 1, placed: "even" });
       }
     }
     return cols;
   }
 
-  function followAt(lines, map, time) {
-    var list = Array.isArray(lines) ? lines : [];
+  // The pass that contains time, so a repeated bar starts its notes over.
+  function passAt(map, time) {
     var bar = barAtTime(map, time);
-    var empty = { bar: bar, lineIndex: -1, columns: [], label: "" };
+    if (!bar) return null;
+    var start;
+    var end;
+    var index = bar - 1;
+    if (Array.isArray(map.timeline) && map.timeline.length) {
+      index = 0;
+      var t;
+      for (t = 0; t < map.timeline.length; t++) {
+        if (map.timeline[t][1] <= time + 0.001) index = t;
+        else break;
+      }
+      bar = map.timeline[index][0];
+      start = map.timeline[index][1];
+      end = index + 1 < map.timeline.length ? map.timeline[index + 1][1] : map.end;
+    } else if (Array.isArray(map.starts) && map.starts.length) {
+      start = map.starts[bar - 1];
+      end = bar < map.starts.length ? map.starts[bar] : map.end;
+    } else {
+      start = map.firstBarStart + (bar - 1) * map.secondsPerBar;
+      end = start + map.secondsPerBar;
+      if (isNum(map.end) && end > map.end) end = map.end;
+    }
+    if (!isNum(start) || !isNum(end) || end <= start) return { bar: bar, start: time, end: time, index: index };
+    return { bar: bar, start: start, end: end, index: index };
+  }
+
+  function beatOnsets(x0, x1, beats) {
+    var count = beats >= 2 ? beats : 4;
+    var span = x1 - x0;
+    var inset = span * 0.14;
+    var out = [];
+    var i;
+    for (i = 0; i < count; i++) out.push(x0 + inset + (span - inset * 1.6) * (i / count));
+    return out;
+  }
+
+  function placeNote(layoutLine, bar, start, end, time, beats) {
+    if (!layoutLine || !isNum(bar) || !isNum(start) || !isNum(end) || end <= start) return null;
+    var span = barSpan(layoutLine);
+    var marks = layoutLine.barlines;
+    if (!span || !Array.isArray(marks) || bar < span.first || bar > span.last) return null;
+    var at = bar - span.first;
+    if (at + 1 >= marks.length) return null;
+    var x0 = marks[at];
+    var x1 = marks[at + 1];
+    var listed = layoutLine.onsets && layoutLine.onsets[String(bar)];
+    var onsets = Array.isArray(listed) && listed.length ? listed : beatOnsets(x0, x1, beats);
+    var p = (time - start) / (end - start);
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    var playhead = x0 + (x1 - x0) * p;
+    var index = 0;
+    var i;
+    for (i = 0; i < onsets.length; i++) {
+      if (onsets[i] <= playhead + 0.0001) index = i;
+      else break;
+    }
+    var top = isNum(layoutLine.staffTop) ? layoutLine.staffTop : 0.2;
+    var bottom = isNum(layoutLine.staffBottom) ? layoutLine.staffBottom : 0.9;
+    return {
+      bar: bar,
+      x: onsets[index],
+      playhead: playhead,
+      index: index,
+      x0: x0,
+      x1: x1,
+      count: onsets.length,
+      staffTop: top,
+      staffBottom: bottom,
+      head: isNum(layoutLine.head) ? layoutLine.head : 0.012
+    };
+  }
+
+  function followAt(lines, map, time, layout) {
+    var list = Array.isArray(lines) ? lines : [];
+    var pass = passAt(map, time);
+    var bar = pass ? pass.bar : null;
+    var empty = { bar: bar, lineIndex: -1, columns: [], label: "", note: null, pass: pass };
     if (!bar) return empty;
     var i;
     for (i = 0; i < list.length; i++) {
       var span = barSpan(list[i]);
       if (!span || bar < span.first || bar > span.last) continue;
+      var drawn = layoutLineFor(layout, list[i]);
+      var beats = layout && isNum(layout.beats) ? layout.beats : 4;
       return {
         bar: bar,
         lineIndex: i,
-        columns: columnsForLine(list[i], map),
-        label: lineLabel(list[i])
+        columns: columnsForLine(list[i], map, drawn),
+        label: lineLabel(list[i]),
+        note: placeNote(drawn, bar, pass.start, pass.end, time, beats),
+        pass: pass
       };
     }
     return empty;
@@ -428,6 +534,8 @@
     parseBarMap: parseBarMap,
     barSpan: barSpan,
     barAtTime: barAtTime,
+    passAt: passAt,
+    placeNote: placeNote,
     columnsForLine: columnsForLine,
     followAt: followAt
   };
