@@ -28,8 +28,9 @@
   var fillWanted = false;
   var showVideo = false;
   var images = {};
+  var scoreLayout = null;
   var scoreKey = "";
-  var scoreBar = null;
+  var revealLine = "";
 
   function $(id) { return document.getElementById(id); }
 
@@ -518,11 +519,125 @@
   function noteImage(path, url) {
     if (!path || !url) return;
     images[path] = url;
-    var img = $("vp-score-img");
-    if (img && img.getAttribute("data-path") === path) {
-      img.src = url;
-      setHidden(img, false);
+    var nodes = document.querySelectorAll(".vp-system-img");
+    var i;
+    for (i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute("data-path") === path) {
+        nodes[i].src = url;
+        setHidden(nodes[i], false);
+      }
     }
+  }
+
+  function pieceLayout() {
+    if (!scoreLayout || !currentPiece || !scoreLayout.pieces) return null;
+    return scoreLayout.pieces[currentPiece.id] || null;
+  }
+
+  function buildSystem(line, map, layout) {
+    var system = document.createElement("div");
+    system.className = "vp-system";
+    system.setAttribute("data-n", line && line.n != null ? String(line.n) : "");
+    var img = document.createElement("img");
+    img.className = "vp-system-img";
+    img.alt = line && line.bars ? "Bars " + line.bars : "Sheet";
+    var path = line && line.image ? line.image : "";
+    img.setAttribute("data-path", path);
+    if (path && images[path]) img.src = images[path];
+    else img.hidden = true;
+    system.appendChild(img);
+    var cols = document.createElement("div");
+    cols.className = "vp-cols";
+    var drawn = null;
+    if (layout && line && Array.isArray(layout.lines)) {
+      var li;
+      for (li = 0; li < layout.lines.length; li++) {
+        if (layout.lines[li].n === line.n) { drawn = layout.lines[li]; break; }
+      }
+    }
+    var list = line && window.PianoVideo ? PianoVideo.columnsForLine(line, map, drawn) : [];
+    var i;
+    for (i = 0; i < list.length; i++) {
+      var col = document.createElement("div");
+      col.className = "vp-col";
+      col.setAttribute("data-bar", String(list[i].bar));
+      col.setAttribute("data-placed", list[i].placed);
+      col.style.left = (list[i].x * 100) + "%";
+      col.style.top = (list[i].y * 100) + "%";
+      col.style.width = (list[i].w * 100) + "%";
+      col.style.height = (list[i].h * 100) + "%";
+      var num = document.createElement("span");
+      num.textContent = String(list[i].bar);
+      col.appendChild(num);
+      cols.appendChild(col);
+    }
+    system.appendChild(cols);
+    var cursor = document.createElement("div");
+    cursor.className = "vp-cursor";
+    cursor.hidden = true;
+    system.appendChild(cursor);
+    var playhead = document.createElement("div");
+    playhead.className = "vp-playhead";
+    playhead.hidden = true;
+    system.appendChild(playhead);
+    return system;
+  }
+
+  function moveCursor(system, note) {
+    var cursor = system.querySelector(".vp-cursor");
+    var playhead = system.querySelector(".vp-playhead");
+    if (!cursor || !playhead) return;
+    if (!note) {
+      cursor.hidden = true;
+      playhead.hidden = true;
+      return;
+    }
+    var img = system.querySelector(".vp-system-img");
+    var widthPx = img && img.clientWidth > 40 ? img.clientWidth : system.clientWidth;
+    var minFrac = widthPx > 0 ? 18 / widthPx : 0.03;
+    var w = Math.max((note.head || 0.012) * 2.6, minFrac);
+    var x = note.x - w / 2;
+    if (x < note.x0) x = note.x0;
+    if (x + w > note.x1) x = Math.max(note.x0, note.x1 - w);
+    var top = note.staffTop;
+    var height = Math.max(0.05, note.staffBottom - note.staffTop);
+    cursor.hidden = false;
+    cursor.style.left = (x * 100) + "%";
+    cursor.style.width = (w * 100) + "%";
+    cursor.style.top = (top * 100) + "%";
+    cursor.style.height = (height * 100) + "%";
+    playhead.hidden = false;
+    playhead.style.left = (note.playhead * 100) + "%";
+    playhead.style.top = (top * 100) + "%";
+    playhead.style.height = (height * 100) + "%";
+  }
+
+  function revealSystem(system, note) {
+    var scroller = $("vp-score-scroll");
+    if (!system || !scroller) return;
+    var sr = scroller.getBoundingClientRect();
+    var br = system.getBoundingClientRect();
+    var id = system.getAttribute("data-n") || "";
+    var next = id + ":" + (note ? note.index : "-");
+    var outside = br.top < sr.top + 8 || br.bottom > sr.bottom + 8 || br.top > sr.bottom;
+    if (next === revealLine && !outside) return;
+    var lineChanged = revealLine.indexOf(id + ":") !== 0;
+    revealLine = next;
+    var top = scroller.scrollTop + (br.top - sr.top) - Math.max(8, (sr.height - br.height) / 3);
+    if (top < 0) top = 0;
+    var left = scroller.scrollLeft;
+    if (note && system.offsetWidth > sr.width + 24) {
+      var cursor = system.querySelector(".vp-cursor");
+      if (cursor) {
+        var cr = cursor.getBoundingClientRect();
+        left = scroller.scrollLeft + (cr.left - sr.left) - sr.width * 0.38;
+        if (left < 0) left = 0;
+      }
+    }
+    var distance = Math.abs(br.top - (sr.top + Math.max(8, (sr.height - br.height) / 3)));
+    var behavior = lineChanged && distance < sr.height ? "smooth" : "auto";
+    var opts = { top: top, left: left, behavior: behavior };
+    try { scroller.scrollTo(opts); } catch (err) { scroller.scrollTop = opts.top; scroller.scrollLeft = opts.left; }
   }
 
   function paintScore() {
@@ -531,76 +646,53 @@
     if (!root || !box || !window.PianoVideo) return;
     var video = entry();
     var map = video && video.bars;
-    var showScore = !!(map && currentPiece && (expanded || root.classList.contains("is-fill")));
+    var filled = root.classList.contains("is-fill");
+    var showScore = !!(map && currentPiece && (expanded || filled));
     setHidden(box, !showScore);
     if (!showScore) return;
     var lines = currentPiece.lines || [];
-    var spot = PianoVideo.followAt(lines, map, time);
+    var layout = pieceLayout();
+    var spot = PianoVideo.followAt(lines, map, time, layout);
     var line = spot.lineIndex >= 0 ? lines[spot.lineIndex] : null;
     if (!line && lines.length) line = lines[spot.bar ? lines.length - 1 : 0];
     var text = spot.bar ? "Bar " + spot.bar : "Before bar 1";
+    if (spot.note && spot.note.count) text += " \u00b7 note " + (spot.note.index + 1);
     if (line && line.bars) text += " \u00b7 Bars " + line.bars;
     var label = $("vp-bar-label");
     if (label) label.textContent = text;
     var stage = $("vp-score-stage");
     if (stage) stage.setAttribute("aria-label", text);
-    var key = (currentPiece.id || "") + ":" + (line && line.n != null ? line.n : "-");
-    var cols = $("vp-cols");
-    if (key !== scoreKey) {
+    var shown = filled ? lines : (line ? [line] : []);
+    var key = (currentPiece.id || "") + ":" + (filled ? "all" : (line && line.n != null ? line.n : "-")) + ":" + (layout ? "layout" : "even");
+    if (stage && key !== scoreKey) {
       scoreKey = key;
-      scoreBar = null;
-      var img = $("vp-score-img");
-      var path = line && line.image ? line.image : "";
-      if (img) {
-        img.setAttribute("data-path", path);
-        img.alt = line && line.bars ? "Bars " + line.bars : "Sheet";
-        if (path && images[path]) {
-          img.src = images[path];
-          setHidden(img, false);
-        } else {
-          img.removeAttribute("src");
-          setHidden(img, true);
-        }
-      }
-      if (cols) {
-        while (cols.firstChild) cols.removeChild(cols.firstChild);
-        var list = line ? PianoVideo.columnsForLine(line, map) : [];
-        var i;
-        for (i = 0; i < list.length; i++) {
-          var col = document.createElement("div");
-          col.className = "vp-col";
-          col.setAttribute("data-bar", String(list[i].bar));
-          col.setAttribute("data-placed", list[i].placed);
-          col.style.left = (list[i].x * 100) + "%";
-          col.style.top = (list[i].y * 100) + "%";
-          col.style.width = (list[i].w * 100) + "%";
-          col.style.height = (list[i].h * 100) + "%";
-          var num = document.createElement("span");
-          num.textContent = String(list[i].bar);
-          col.appendChild(num);
-          cols.appendChild(col);
-        }
-      }
+      revealLine = "";
+      var stale = stage.querySelectorAll(".vp-system");
+      var s;
+      for (s = stale.length - 1; s >= 0; s--) stage.removeChild(stale[s]);
+      var legacy = $("vp-score-img");
+      if (legacy) legacy.hidden = true;
+      var legacyCols = $("vp-cols");
+      if (legacyCols) legacyCols.hidden = true;
+      var n;
+      for (n = 0; n < shown.length; n++) stage.appendChild(buildSystem(shown[n], map, layout));
     }
-    if (spot.bar !== scoreBar) {
-      scoreBar = spot.bar;
-      var nodes = cols ? cols.querySelectorAll(".vp-col") : [];
+    var systems = stage ? stage.querySelectorAll(".vp-system") : [];
+    var activeN = line && line.n != null ? String(line.n) : "";
+    var k;
+    var active = null;
+    for (k = 0; k < systems.length; k++) {
+      var on = systems[k].getAttribute("data-n") === activeN;
+      systems[k].classList.toggle("is-active", on);
+      if (on) active = systems[k];
+      var cols = systems[k].querySelectorAll(".vp-col");
       var j;
-      var active = null;
-      for (j = 0; j < nodes.length; j++) {
-        var mark = Number(nodes[j].getAttribute("data-bar")) === spot.bar;
-        nodes[j].classList.toggle("is-current", mark);
-        if (mark) active = nodes[j];
+      for (j = 0; j < cols.length; j++) {
+        cols[j].classList.toggle("is-current", on && Number(cols[j].getAttribute("data-bar")) === spot.bar);
       }
-      var scroller = $("vp-score-scroll");
-      if (active && scroller) {
-        var ar = active.getBoundingClientRect();
-        var sr = scroller.getBoundingClientRect();
-        if (ar.left < sr.left || ar.right > sr.right) {
-          scroller.scrollLeft += ar.left - sr.left - (sr.width - ar.width) / 2;
-        }
-      }
+      moveCursor(systems[k], on ? spot.note : null);
     }
+    revealSystem(active, spot.note);
   }
 
   function bind() {
@@ -684,7 +776,7 @@
     if (!piece) {
       currentPiece = null;
       scoreKey = "";
-      scoreBar = null;
+      revealLine = "";
       exitFill();
       root.hidden = true;
       document.body.classList.remove("vp-open", "vp-mini");
@@ -701,7 +793,7 @@
       time = 0;
       playing = false;
       scoreKey = "";
-      scoreBar = null;
+      revealLine = "";
       if (fillWanted || root.classList.contains("is-fill")) exitFill();
     }
     root.hidden = false;
@@ -731,15 +823,20 @@
   function install(opts) {
     onCatalog = opts && opts.onCatalog;
     bind();
-    fetch("data/videos.json?v=6", { cache: "no-store" }).then(function (res) {
+    var videos = fetch("data/videos.json?v=6", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return {};
       return res.json();
-    }).then(function (json) {
-      catalog = window.PianoVideo ? PianoVideo.parseCatalog(json) : {};
+    }, function () { return {}; });
+    var layout = fetch("data/score-layout.json?v=1", { cache: "no-store" }).then(function (res) {
+      if (!res.ok) return null;
+      return res.json();
+    }, function () { return null; });
+    Promise.all([videos, layout]).then(function (both) {
+      catalog = window.PianoVideo ? PianoVideo.parseCatalog(both[0]) : {};
+      scoreLayout = both[1] && both[1].pieces ? both[1] : null;
+      scoreKey = "";
       if (currentPiece) renderChrome();
       if (typeof onCatalog === "function") onCatalog();
-    }, function () {
-      catalog = {};
     });
   }
 

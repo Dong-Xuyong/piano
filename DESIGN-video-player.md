@@ -16,7 +16,7 @@ A cue matches a line by its label (`Bars 1-5`, dash style ignored) or, if that m
 
 With a video, the sheet image sits in a collapsed Sheet disclosure so the player leads. The expanded player also shows the current line, and full screen is the sheet only: the iframe stays mounted and playing, visually parked, unless Show video is on. With no video, the bar says "No video yet", the iframe stays hidden and paused, and the sheet images stay open as they do today.
 
-The highlight is the current bar, not the note. Comptine's grid is bar 1 at 1.62s and 2.393s per bar. Each bar is an equal column on that line's image until a `rects` entry gives a real rectangle. There is no MusicXML, MIDI, or ABC to follow a note.
+The highlight follows the current note. `data/score-layout.json` stores each system's printed barline and notehead x positions (fractions of the line image), measured by `tools/extract-score-layout.py`. Within a bar the playhead moves from barline to barline in time with that bar's span in `videos.json`, and the cursor sits on the last notehead it has reached. The first note of a bar is active as soon as the bar starts. A repeated bar is its own pass, so the cursor starts again at the first note. The current bar keeps a light frame. With no layout, bars fall back to equal columns.
 
 ## Speeds
 

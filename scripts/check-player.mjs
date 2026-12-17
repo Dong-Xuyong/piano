@@ -270,7 +270,8 @@ async function phone(browser) {
   if (!parked.kept) throw new Error("the player was moved out of #yt-frame");
   if (parked.video !== "false") throw new Error("show video should start off");
   await page.evaluate(function () { window.__yt.time = 1.62; });
-  await page.waitForSelector(".vp-col.is-current[data-bar='1'][data-placed='even']");
+  await page.waitForSelector(".vp-col.is-current[data-bar='1'][data-placed='layout']");
+  await page.waitForSelector(".vp-system.is-active .vp-cursor:not([hidden])");
   await page.waitForFunction(function () {
     return document.getElementById("vp-bar-label").textContent.indexOf("Bar 1") >= 0;
   });
