@@ -89,7 +89,7 @@ assert.strictEqual(Video.formatClock(3725), "1:02:05");
 var file = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "videos.json"), "utf8"));
 var live = Video.parseCatalog(file);
 var ids = Object.keys(live);
-assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete", "river-flows-in-you", "nuvole-bianche"]);
+assert.deepStrictEqual(ids, ["comptine-d-un-autre-ete", "river-flows-in-you", "nuvole-bianche", "the-entertainer"]);
 assert.strictEqual(live["comptine-d-un-autre-ete"].provisional, true);
 assert.strictEqual(live["comptine-d-un-autre-ete"].videoId, "NN_oQPjZ_bk");
 assert.strictEqual(live["comptine-d-un-autre-ete"].channel, "Epreme 02");
@@ -133,7 +133,7 @@ assert.strictEqual(piece.cues[1].end, 23.2);
 assert.strictEqual(piece.cues[0].start, 1.6);
 assert.strictEqual(piece.cues[14].end, 128.4);
 assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 13.6, end: 23.2 });
-assert.strictEqual(Video.entryFor(live, "the-entertainer"), null);
+assert.strictEqual(Video.entryFor(live, "missing-piece"), null);
 
 var grid = live["comptine-d-un-autre-ete"].bars;
 assert.strictEqual(grid.firstBarStart, 1.62);
@@ -254,5 +254,60 @@ assert.strictEqual(atRepeat.label, "Bars 44-46");
 var at55 = Video.followAt(nuvoleLines, nuvole.bars, 214);
 assert.strictEqual(at55.bar, 55);
 assert.strictEqual(at55.label, "Bars 53-57");
+
+var entertainer = live["the-entertainer"];
+var entertainerRanges = ["1-4", "5-8", "9-12", "13-16", "17-21", "22-25", "26-29", "30-33", "34-38", "39-42", "43-46", "47-50", "51-54", "55-58", "59-62", "63-66", "67-71", "72-75", "76-79", "80-83", "84-87", "88-92"];
+var entertainerLines = entertainerRanges.map(function (range, i) { return { n: i + 1, bars: range }; });
+var entertainerExpected = {
+  "1-4": [4.08, 10.86],
+  "5-8": [10.86, 16.76],
+  "9-12": [16.76, 23.08],
+  "13-16": [23.08, 29.43],
+  "17-21": [29.43, 36.1],
+  "22-25": [61.05, 67.36],
+  "26-29": [67.36, 73.68],
+  "30-33": [73.68, 79.85],
+  "34-38": [79.85, 85.59],
+  "39-42": [110.31, 116.63],
+  "43-46": [116.63, 122.93],
+  "47-50": [122.93, 129.27],
+  "51-54": [129.27, 135.17],
+  "55-58": [135.17, 141.66],
+  "59-62": [141.66, 147.92],
+  "63-66": [147.92, 154.41],
+  "67-71": [154.41, 159.29],
+  "72-75": [184.45, 190.58],
+  "76-79": [190.58, 196.61],
+  "80-83": [196.61, 202.95],
+  "84-87": [202.95, 209.17],
+  "88-92": [209.17, 214.6]
+};
+assert.strictEqual(entertainer.videoId, "MRAtFS8lMYk");
+assert.strictEqual(entertainer.channel, "Falling Notes Piano");
+assert.strictEqual(entertainer.provisional, true);
+assert.ok(entertainer.title.indexOf("The Entertainer") >= 0);
+assert.strictEqual(entertainer.bars.end, 239);
+assert.strictEqual(entertainer.bars.timeline.length, 152);
+assert.strictEqual(Video.barAtTime(entertainer.bars, 37), 5);
+assert.strictEqual(Video.barAtTime(entertainer.bars, 36.1), 5);
+assert.strictEqual(Video.barAtTime(entertainer.bars, 60), 21);
+assert.strictEqual(Video.barAtTime(entertainer.bars, 239), null);
+var entertainerMapped = Video.mapLines(entertainerLines, entertainer);
+var entertainerMiss = [];
+for (ci = 0; ci < entertainerLines.length; ci++) {
+  if (!entertainerMapped.byLine[ci]) entertainerMiss.push("Bars " + entertainerLines[ci].bars);
+}
+assert.deepStrictEqual(entertainerMiss, [], "every Entertainer line gets a time");
+for (ci = 0; ci < entertainerRanges.length; ci++) {
+  var want = entertainerExpected[entertainerRanges[ci]];
+  assert.strictEqual(entertainerMapped.cues[ci].start, want[0], entertainerRanges[ci] + " start");
+  assert.strictEqual(entertainerMapped.cues[ci].end, want[1], entertainerRanges[ci] + " end");
+}
+var atFive = Video.followAt(entertainerLines, entertainer.bars, 37);
+assert.strictEqual(atFive.bar, 5);
+assert.strictEqual(atFive.label, "Bars 5-8");
+var at21 = Video.followAt(entertainerLines, entertainer.bars, 60);
+assert.strictEqual(at21.bar, 21);
+assert.strictEqual(at21.label, "Bars 17-21");
 
 console.log("video.test.js ok");
