@@ -888,37 +888,46 @@
       if (envRT) scene.environment = envRT.texture;
     }
 
-    function computeCameraGoal() {
+    var freeYaw = 0.34;
+    var freePitch = 0.0;
+
+    function computeCameraGoal(snapNow) {
       var bounds = Engine.windowBoundsX(layout, win);
-      var aspect = Math.max(0.55, width / Math.max(1, height));
+      var aspect = Math.max(0.36, width / Math.max(1, height));
       var fov = cameraMode === "overhead" ? 34 : (cameraMode === "side" ? 35 : 36);
       camFovGoal = fov;
 
       var vRad = (fov * Math.PI) / 180;
       var hTan = Math.tan(vRad / 2) * aspect;
       var halfSpan = bounds.span * 0.54;
-      var dist = halfSpan / Math.max(0.20, hTan);
+      var dist = halfSpan / Math.max(0.16, hTan);
 
       if (cameraMode === "overhead") {
-        var ovY = clamp(dist * 0.94, 9.0, 92);
-        var ovZ = clamp(dist * 0.18 + 1.8, 3.6, 20);
+        var ovY = clamp(dist * 0.94, 9.0, 132);
+        var ovZ = clamp(dist * 0.18 + 1.8, 3.6, 28);
+        var ovTargetZ = -3.2 - Math.max(0, 1.0 - aspect) * 5.5;
         camPosGoal.set(bounds.center, ovY, ovZ);
-        camTargetGoal.set(bounds.center, 0.35, -3.2);
+        camTargetGoal.set(bounds.center, 0.35, ovTargetZ);
       } else if (cameraMode === "side") {
-        var sdX = bounds.center + clamp(bounds.span * 0.34, 4.5, 22);
-        var sdY = clamp(dist * 0.40, 4.6, 36);
-        var sdZ = clamp(dist * 0.78 + 3.0, 8.8, 66);
+        var radius = clamp(dist * 0.88 + 3.2, 9.4, 96);
+        var elev = clamp(0.46 + freePitch, 0.24, 1.12);
+        var horiz = Math.cos(elev) * radius;
+        var sdX = bounds.center + Math.sin(freeYaw) * horiz;
+        var sdY = Math.max(3.6, Math.sin(elev) * radius);
+        var sdZ = Math.cos(freeYaw) * horiz;
         camPosGoal.set(sdX, sdY, sdZ);
-        camTargetGoal.set(bounds.center - bounds.span * 0.04, 0.75, -2.6);
+        camTargetGoal.set(bounds.center, 0.75, -2.6 - Math.max(0, 1.0 - aspect) * 5.0);
       } else {
-        // Player POV (default): ergonomic pianist bench view anchoring sculpted 3D keys cleanly along lower frame
-        var plY = clamp(dist * 0.48, 5.8, 50);
-        var plZ = clamp(dist * 0.84 + 3.6, 9.6, 72);
+        // Player POV (Close-up default): anchor 3D keys cleanly along the bottom frame in both landscape & tall portrait
+        var portraitFactor = Math.max(0, 1.1 - aspect);
+        var plY = clamp(dist * (0.48 + portraitFactor * 0.06), 5.8, 76);
+        var plZ = clamp(dist * 0.84 + 3.6, 9.6, 108);
+        var plTargetZ = -3.6 - portraitFactor * 7.5;
         camPosGoal.set(bounds.center, plY, plZ);
-        camTargetGoal.set(bounds.center, 0.75, -3.6);
+        camTargetGoal.set(bounds.center, 0.75, plTargetZ);
       }
 
-      if (!cameraInitialized) {
+      if (!cameraInitialized || snapNow) {
         camPosCur.copy(camPosGoal);
         camTargetCur.copy(camTargetGoal);
         camera.fov = camFovGoal;
@@ -940,13 +949,16 @@
       camera.updateProjectionMatrix();
       hudCanvas.width = Math.round(width * dpr);
       hudCanvas.height = Math.round(height * dpr);
-      computeCameraGoal();
+      computeCameraGoal(true);
     }
 
     // Multi-touch pointer raycasting onto 3D keys (black keys prioritized over white keys)
     var raycaster = new THREE.Raycaster();
     var pointerNDC = new THREE.Vector2();
     var activePointers = new Map();
+    var orbitPointerId = null;
+    var orbitLastX = 0;
+    var orbitLastY = 0;
 
     function raycastKey(clientX, clientY) {
       var rect = renderer.domElement.getBoundingClientRect();
@@ -969,10 +981,25 @@
       if (midi !== null) {
         activePointers.set(ev.pointerId, midi);
         if (callbacks.onKeyDown) callbacks.onKeyDown(midi, 0.85, "touch");
+      } else if (cameraMode === "side" && orbitPointerId === null) {
+        orbitPointerId = ev.pointerId;
+        orbitLastX = ev.clientX;
+        orbitLastY = ev.clientY;
       }
     });
 
     renderer.domElement.addEventListener("pointermove", function (ev) {
+      if (ev.pointerId === orbitPointerId) {
+        ev.preventDefault();
+        var dx = ev.clientX - orbitLastX;
+        var dy = ev.clientY - orbitLastY;
+        orbitLastX = ev.clientX;
+        orbitLastY = ev.clientY;
+        freeYaw = clamp(freeYaw - dx * 0.006, -0.95, 0.95);
+        freePitch = clamp(freePitch + dy * 0.005, -0.22, 0.48);
+        computeCameraGoal(false);
+        return;
+      }
       if (!activePointers.has(ev.pointerId)) return;
       ev.preventDefault();
       var prev = activePointers.get(ev.pointerId);
@@ -985,6 +1012,9 @@
     });
 
     function releasePointer(ev) {
+      if (ev.pointerId === orbitPointerId) {
+        orbitPointerId = null;
+      }
       if (!activePointers.has(ev.pointerId)) return;
       var prev = activePointers.get(ev.pointerId);
       activePointers.delete(ev.pointerId);

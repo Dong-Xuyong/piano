@@ -104,7 +104,7 @@
     26: "O", 27: "0", 28: "P"
   };
 
-  var SPEEDS = [0.5, 0.75, 1];
+  var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5];
   var HAND_FILTERS = ["both", "right", "left"];
   var CAMERA_MODES = ["player", "overhead", "side"];
   var LABEL_MODES = ["off", "ag", "solfege"];
@@ -428,7 +428,7 @@
 
     for (i = 0; i < rawNotes.length; i++) {
       var item = rawNotes[i];
-      var midi, beat, dur, hand, vel;
+      var midi, beat, dur, hand, vel, timeSec, durSec, bar;
       if (Array.isArray(item)) {
         midi = item[0];
         beat = item[1];
@@ -441,6 +441,9 @@
         dur = item.dur;
         hand = item.hand === "L" ? "L" : "R";
         vel = typeof item.vel === "number" ? item.vel : 0.78;
+        if (typeof item.timeSec === "number" && isFinite(item.timeSec)) timeSec = item.timeSec;
+        if (typeof item.durSec === "number" && isFinite(item.durSec)) durSec = item.durSec;
+        if (typeof item.bar === "number" && isFinite(item.bar)) bar = item.bar;
       } else {
         continue;
       }
@@ -449,7 +452,7 @@
       if (typeof dur !== "number" || !isFinite(dur) || dur <= 0) dur = 0.5;
       var endBeat = beat + dur;
       if (endBeat > maxBeat) maxBeat = endBeat;
-      notes.push({
+      var normNote = {
         id: i,
         midi: Math.round(midi),
         beat: beat,
@@ -457,7 +460,11 @@
         endBeat: endBeat,
         hand: hand,
         vel: clamp(vel, 0.15, 1)
-      });
+      };
+      if (timeSec !== undefined) normNote.timeSec = timeSec;
+      if (durSec !== undefined) normNote.durSec = durSec;
+      if (bar !== undefined) normNote.bar = bar;
+      notes.push(normNote);
     }
 
     notes.sort(function (a, b) {
@@ -468,19 +475,26 @@
     var computedBars = maxBeat > 0 ? Math.ceil(maxBeat / beatsPerBar) : 0;
     var totalBars = typeof src.totalBars === "number" && src.totalBars >= computedBars ? src.totalBars : computedBars;
     var totalBeats = totalBars * beatsPerBar;
+    var tempoMap = Array.isArray(src.tempoMap) && src.tempoMap.length ? src.tempoMap : null;
 
     return {
       id: typeof src.id === "string" ? src.id : "free-play",
       title: typeof src.title === "string" ? src.title : "Free Play",
       composer: typeof src.composer === "string" ? src.composer : "",
       category: typeof src.category === "string" ? src.category : "piece",
+      source: typeof src.source === "string" ? src.source : "curated",
+      coverage: typeof src.coverage === "string" ? src.coverage : "",
       key: typeof src.key === "string" ? src.key : "C",
       mode: typeof src.mode === "string" ? src.mode : "major",
       preferFlats: !!src.preferFlats,
       bpm: bpm,
+      timeSignature: typeof src.timeSignature === "string" ? src.timeSignature : (beatsPerBar + "/4"),
       beatsPerBar: beatsPerBar,
       totalBars: totalBars,
       totalBeats: totalBeats,
+      tempoMap: tempoMap,
+      timeSignatures: Array.isArray(src.timeSignatures) ? src.timeSignatures : null,
+      sustainEvents: Array.isArray(src.sustainEvents) ? src.sustainEvents : null,
       sections: Array.isArray(src.sections) ? src.sections : [],
       notes: notes
     };
@@ -508,8 +522,36 @@
     };
   }
 
-  function beatToSeconds(beat, bpm) {
-    return (beat / (bpm > 0 ? bpm : 80)) * 60;
+  function bpmAtBeat(track, beat) {
+    if (!track) return 80;
+    var map = track.tempoMap;
+    if (Array.isArray(map) && map.length) {
+      var cur = map[0].bpm;
+      var i;
+      for (i = 1; i < map.length; i++) {
+        if (map[i].beat <= beat + 1e-6) cur = map[i].bpm;
+        else break;
+      }
+      return cur > 0 ? cur : (track.bpm > 0 ? track.bpm : 80);
+    }
+    return track.bpm > 0 ? track.bpm : 80;
+  }
+
+  function beatToSeconds(beat, bpm, tempoMap, speed) {
+    var spd = typeof speed === "number" && speed > 0 ? speed : 1;
+    if (Array.isArray(tempoMap) && tempoMap.length) {
+      var seg = tempoMap[0];
+      var i;
+      for (i = 1; i < tempoMap.length; i++) {
+        if (tempoMap[i].beat <= beat) seg = tempoMap[i];
+        else break;
+      }
+      var segBpm = seg.bpm > 0 ? seg.bpm : (bpm > 0 ? bpm : 80);
+      var baseSec = typeof seg.timeSec === "number" ? seg.timeSec : 0;
+      var extraSec = ((beat - seg.beat) / segBpm) * 60;
+      return (baseSec + extraSec) / spd;
+    }
+    return (beat / (bpm > 0 ? bpm : 80)) * 60 / spd;
   }
 
   function createTimelineState(track, opts) {
@@ -685,7 +727,8 @@
     }
 
     var safeDt = clamp(dtSeconds, 0, 0.1);
-    var deltaBeats = (safeDt * state.track.bpm * state.speed) / 60;
+    var activeBpm = bpmAtBeat(state.track, state.beat);
+    var deltaBeats = (safeDt * activeBpm * state.speed) / 60;
     var prevBeat = state.beat;
     var nextBeat = prevBeat + deltaBeats;
 
@@ -845,6 +888,7 @@
     normalizeTrack: normalizeTrack,
     handMatchesFilter: handMatchesFilter,
     barBeatAt: barBeatAt,
+    bpmAtBeat: bpmAtBeat,
     beatToSeconds: beatToSeconds,
     createTimelineState: createTimelineState,
     setLoopRange: setLoopRange,

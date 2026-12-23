@@ -308,11 +308,12 @@ section p {
 /* Banners */
 .demo-banner,
 .format-banner {
-  margin: 0 0 12px;
-  padding: 10px 14px;
-  font-size: 0.84rem;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.78rem;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .demo-banner {
@@ -2425,18 +2426,33 @@ body.vp-fill {
 }
 
 /* ==========================================================================
-   Flagship 3D Studio Piano
+   Flagship 3D Studio Piano — Simplified Mobile-First & Full-Screen Layout
    ========================================================================== */
+html.studio-fs-active,
+html.studio-fs-active body,
+html.studio-drawer-open,
+html.studio-drawer-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .studio-slot {
   width: 100%;
   min-width: 0;
 }
 
-.studio-shell {
-  padding: 12px;
+.studio-container {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-shell {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border-radius: 16px;
   background: var(--card-hex);
   border: 1px solid var(--border-hex);
@@ -2448,30 +2464,26 @@ body.vp-fill {
 
 @media (min-width: 900px) {
   .studio-shell {
-    padding: 16px;
-    gap: 12px;
+    padding: 14px;
+    gap: 10px;
   }
 }
 
+/* 1. Compact Single-Row Studio Header Bar */
 .studio-header {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.studio-header-left {
-  flex: 1 1 210px;
+  gap: 6px;
   min-width: 0;
 }
 
 .studio-track-select {
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 44px;
-  padding: 0 32px 0 12px;
-  font-size: 0.9rem;
+  padding: 0 28px 0 11px;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--fg-hex);
   background: var(--muted-hex);
@@ -2481,20 +2493,394 @@ body.vp-fill {
   text-overflow: ellipsis;
 }
 
-.studio-header-right {
+.studio-header-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  flex-shrink: 0;
 }
 
-.studio-midi-chip {
+.studio-bar-btn,
+.studio-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 44px;
-  padding: 0 12px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--muted-hex);
+  color: var(--fg-hex);
+  border: 1px solid var(--border-hex);
   font-size: 0.8rem;
   font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.studio-bar-btn {
+  padding: 0 10px;
+}
+
+.studio-bar-btn:hover,
+.studio-icon-btn:hover {
+  border-color: var(--primary-hex);
+}
+
+.studio-icon-btn.is-active {
+  background: var(--piano-surface-soft-strong);
+  color: var(--primary-hex);
+  border-color: var(--primary-hex);
+}
+
+.studio-midi-lbl-long {
+  display: none;
+}
+
+@media (min-width: 560px) {
+  .studio-bar-btn {
+    padding: 0 12px;
+  }
+
+  .studio-midi-lbl-short {
+    display: none;
+  }
+
+  .studio-midi-lbl-long {
+    display: inline;
+  }
+}
+
+.studio-settings-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary-hex);
+  pointer-events: none;
+}
+
+/* Inline MIDI Error Toast */
+.studio-error-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
   border-radius: 10px;
+  background: rgba(190, 18, 60, 0.12);
+  border: 1px solid rgba(190, 18, 60, 0.36);
+  color: #9f1239;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+html.dark .studio-error-toast {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(251, 113, 133, 0.4);
+  color: #fda4af;
+}
+
+.studio-error-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.studio-error-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* 2. Generous, Unobstructed 3D Stage Viewport */
+.studio-stage-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-hex);
+  background: #eae5da;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.dark .studio-stage-wrap {
+  background: #121317;
+}
+
+.studio-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(330px, 48dvh, 430px);
+  touch-action: none;
+  cursor: pointer;
+}
+
+@media (min-width: 900px) {
+  .studio-stage {
+    height: clamp(430px, 57dvh, 560px);
+  }
+}
+
+/* One-Tap Full-Screen 3D Piano (works natively & as rock-solid iOS/Android fixed fallback) */
+.studio-stage-wrap.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100vh;
+  width: 100dvw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.studio-stage-wrap.is-fullscreen .studio-stage {
+  width: 100%;
+  height: 100%;
+}
+
+/* Tiny semi-transparent floating pill ONLY inside Full-Screen */
+.studio-fs-pill {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(13, 11, 8, 0.12);
+  box-shadow: 0 6px 22px rgba(13, 11, 8, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+html.dark .studio-fs-pill {
+  background: rgba(18, 19, 24, 0.78);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
+}
+
+.studio-fs-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #0d0b08;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+html.dark .studio-fs-action {
+  color: #efeeec;
+}
+
+.studio-fs-play {
+  background: var(--primary-hex);
+  color: #ffffff;
+}
+
+html.dark .studio-fs-play {
+  color: #ffffff;
+}
+
+.studio-fs-wait.is-active {
+  background: var(--piano-surface-soft-strong);
+  color: var(--primary-hex);
+}
+
+.studio-fs-wait:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.studio-fs-exit {
+  background: rgba(13, 11, 8, 0.08);
+}
+
+html.dark .studio-fs-exit {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Transient Live Chord Badge (hidden when idle) */
+.studio-chord-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 65%;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.86);
+  color: #0d0b08;
+  border: 1px solid rgba(13, 11, 8, 0.1);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.studio-stage-wrap.is-fullscreen .studio-chord-badge {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+
+html.dark .studio-chord-badge {
+  background: rgba(20, 21, 26, 0.82);
+  color: #efeeec;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.studio-chord-name {
+  font-weight: 700;
+  color: var(--primary-hex);
+}
+
+.studio-chord-notes {
+  color: var(--muted-fg-hex);
+  font-size: 0.73rem;
+}
+
+.studio-chord-solf {
+  color: var(--piano-amber);
+  font-size: 0.73rem;
+}
+
+/* Wait Mode Prompt Pill (hidden unless waiting) */
+.studio-wait-pill {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.38);
+  pointer-events: none;
+  z-index: 8;
+  white-space: nowrap;
+}
+
+/* Drag-and-Drop MIDI Overlay */
+.studio-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 99, 235, 0.16);
+  border: 2px dashed var(--primary-hex);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.studio-stage-wrap.is-dragover .studio-drop-overlay {
+  opacity: 1;
+}
+
+.studio-drop-label {
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--card-hex);
+  color: var(--fg-hex);
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: var(--piano-shadow);
+}
+
+/* 3. Minimal Bottom Playback Bar */
+.studio-transport {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.studio-scrub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.studio-scrubber {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--primary-hex);
+  cursor: pointer;
+}
+
+.studio-time-readout {
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted-fg-hex);
+  white-space: nowrap;
+}
+
+.studio-primary-bar {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 8px;
+}
+
+.studio-play-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border-radius: 12px;
+}
+
+.studio-primary-chip {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border-radius: 12px;
   background: var(--muted-hex);
   color: var(--fg-hex);
   border: 1px solid var(--border-hex);
@@ -2502,25 +2888,195 @@ body.vp-fill {
   white-space: nowrap;
 }
 
-.studio-midi-chip.is-connected {
-  background: var(--piano-green-soft);
-  color: var(--piano-green);
+.studio-primary-chip.is-active {
+  background: var(--primary-hex);
+  color: #ffffff;
   border-color: transparent;
 }
 
-.studio-midi-sound {
-  min-height: 44px;
-  padding: 0 10px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  border-radius: 10px;
-  background: var(--muted-hex);
-  color: var(--fg-hex);
-  border: 1px solid var(--border-hex);
-  cursor: pointer;
+.studio-primary-chip:disabled {
+  opacity: 0.42;
+  cursor: default;
 }
 
-/* Segmented control pill groups inside Studio */
+/* 4. Subtle Secondary Piece Links on Home View (Sheet + Video & Audio Take) */
+.studio-piece-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.studio-piece-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  flex: 1 1 0;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--card-hex);
+  color: var(--muted-fg-hex);
+  border: 1px solid var(--border-hex);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.studio-piece-link:hover {
+  color: var(--fg-hex);
+  border-color: var(--primary-hex);
+}
+
+/* 5. Clean Settings Bottom-Sheet / Popover Drawer */
+.studio-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgba(13, 11, 8, 0.44);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+html.dark .studio-drawer-backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.studio-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9010;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-hex);
+  color: var(--fg-hex);
+  border-top: 1px solid var(--border-hex);
+  border-radius: 20px 20px 0 0;
+  box-shadow: var(--piano-shadow-lg);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (min-width: 720px) {
+  .studio-drawer {
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    left: auto;
+    width: min(400px, calc(100vw - 32px));
+    max-height: none;
+    border: 1px solid var(--border-hex);
+    border-radius: 18px;
+    padding-bottom: 0;
+  }
+}
+
+.studio-drawer-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-hex);
+  margin: 10px auto 2px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 720px) {
+  .studio-drawer-handle {
+    display: none;
+  }
+}
+
+.studio-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 12px 16px;
+  border-bottom: 1px solid var(--border-hex);
+  flex-shrink: 0;
+}
+
+.studio-drawer-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.studio-drawer-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.studio-coverage-chip {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted-fg-hex);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-drawer-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.studio-setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.studio-setting-group + .studio-setting-group {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hex);
+}
+
+.studio-setting-heading {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-fg-hex);
+}
+
+.studio-setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-setting-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--fg-hex);
+}
+
+.studio-setting-hint {
+  font-size: 0.75rem;
+}
+
+.studio-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Segmented control pill groups inside Settings */
 .studio-seg-group {
   display: inline-flex;
   align-items: center;
@@ -2532,10 +3088,19 @@ body.vp-fill {
   max-width: 100%;
 }
 
+.studio-seg-full {
+  display: flex;
+  width: 100%;
+}
+
+.studio-seg-full .studio-seg-btn {
+  flex: 1 1 0;
+}
+
 .studio-seg-btn {
-  min-height: 38px;
+  min-height: 40px;
   min-width: 38px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -2563,221 +3128,18 @@ html.dark .studio-seg-btn.is-active {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-/* 3D Stage viewport */
-.studio-stage-wrap {
-  position: relative;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--border-hex);
-  background: #eae5da;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-html.dark .studio-stage-wrap {
-  background: #121317;
-}
-
-.studio-stage {
-  position: relative;
-  width: 100%;
-  height: clamp(238px, 33vh, 278px);
-  touch-action: none;
-  cursor: pointer;
-}
-
-@media (min-width: 900px) {
-  .studio-stage {
-    height: clamp(340px, 44vh, 420px);
-  }
-}
-
-/* Floating HUD badges inside 3D stage */
-.studio-hud-top {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+/* Octave & Range controls inside Settings */
+.studio-oct-stack {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
-  pointer-events: none;
-  z-index: 5;
 }
 
-.studio-hud-left {
+.studio-oct-shift {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.studio-hud-pill,
-.studio-chord-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.84);
-  color: #0d0b08;
-  border: 1px solid rgba(13, 11, 8, 0.1);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-html.dark .studio-hud-pill,
-html.dark .studio-chord-badge {
-  background: rgba(20, 21, 26, 0.82);
-  color: #efeeec;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.studio-chord-badge {
-  max-width: 58%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.studio-chord-name {
-  font-weight: 700;
-  color: var(--primary-hex);
-}
-
-.studio-chord-notes {
-  color: var(--muted-fg-hex);
-  font-size: 0.73rem;
-}
-
-.studio-chord-solf {
-  color: var(--piano-amber);
-  font-size: 0.73rem;
-}
-
-.studio-chord-idle {
-  color: var(--muted-fg-hex);
-  font-weight: 500;
-}
-
-.studio-beat-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(13, 11, 8, 0.08);
-  backdrop-filter: blur(8px);
-}
-
-html.dark .studio-beat-dots {
-  background: rgba(20, 21, 26, 0.78);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.studio-beat-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(92, 87, 79, 0.35);
-  transition: transform 90ms ease, background 90ms ease;
-}
-
-html.dark .studio-beat-dot {
-  background: rgba(184, 184, 184, 0.28);
-}
-
-.studio-beat-dot.is-active {
-  background: var(--primary-hex);
-  transform: scale(1.25);
-}
-
-.studio-beat-dot.is-downbeat {
-  background: var(--piano-amber);
-  transform: scale(1.4);
-}
-
-.studio-hand-legend {
-  display: none;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.78);
-  color: #3d3830;
-  border: 1px solid rgba(13, 11, 8, 0.08);
-  backdrop-filter: blur(8px);
-}
-
-html.dark .studio-hand-legend {
-  background: rgba(20, 21, 26, 0.78);
-  color: #d4d4d8;
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-@media (min-width: 640px) {
-  .studio-hand-legend {
-    display: inline-flex;
-  }
-}
-
-.hand-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-.hand-dot.is-rh {
-  background: var(--primary-hex);
-}
-
-.hand-dot.is-lh {
-  background: var(--piano-amber);
-  margin-left: 4px;
-}
-
-.studio-wait-pill {
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  background: #059669;
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.38);
-  pointer-events: none;
-  z-index: 6;
-  white-space: nowrap;
-}
-
-/* Keyboard utility bar (octave window, labels, tonic, sustain) */
-.studio-keybar {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-width: 0;
-}
-
-.studio-cluster {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
 }
 
 .studio-icon-chip {
@@ -2802,11 +3164,11 @@ html.dark .studio-hand-legend {
 }
 
 .studio-range-label {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   font-weight: 700;
   color: var(--fg-hex);
-  min-width: 54px;
   text-align: center;
+  flex: 1 1 auto;
 }
 
 .studio-tonic-wrap {
@@ -2818,7 +3180,7 @@ html.dark .studio-hand-legend {
   border-radius: 10px;
   background: var(--muted-hex);
   border: 1px solid var(--border-hex);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted-fg-hex);
 }
@@ -2829,87 +3191,9 @@ html.dark .studio-hand-legend {
   border: 0;
   background: transparent;
   color: var(--fg-hex);
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
-}
-
-.studio-sustain-btn {
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  border-radius: 10px;
-  background: var(--muted-hex);
-  color: var(--fg-hex);
-  border: 1px solid var(--border-hex);
-  cursor: pointer;
-}
-
-.studio-sustain-btn.is-active {
-  background: var(--primary-hex);
-  color: #ffffff;
-  border-color: transparent;
-}
-
-/* Transport & Practice Controls Dock */
-.studio-dock {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-hex);
-}
-
-.studio-dock-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.studio-play-btn {
-  min-height: 44px;
-  min-width: 82px;
-  padding: 0 18px;
-  font-size: 0.88rem;
-  font-weight: 700;
-  border-radius: 10px;
-}
-
-.studio-restart-btn {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0;
-  font-size: 1.05rem;
-  border-radius: 10px;
-}
-
-.studio-seek-wrap {
-  flex: 1 1 180px;
-  min-width: 140px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.studio-scrubber {
-  width: 100%;
-  height: 24px;
-  margin: 0;
-  accent-color: var(--primary-hex);
-  cursor: pointer;
-}
-
-.studio-time-readout {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--muted-fg-hex);
-}
-
-.studio-tools-row {
-  gap: 6px;
 }
 
 .studio-toggle-chip {
@@ -2936,15 +3220,21 @@ html.dark .studio-hand-legend {
   cursor: default;
 }
 
+.studio-loop-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .studio-loop-steppers {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .studio-loop-tag {
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--primary-hex);
 }
@@ -2959,21 +3249,21 @@ html.dark .studio-hand-legend {
 }
 
 .studio-step-btn {
-  min-width: 36px;
-  min-height: 38px;
+  min-width: 40px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--fg-hex);
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .studio-step-val {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  padding: 0 4px;
-  min-width: 42px;
+  padding: 0 6px;
+  min-width: 48px;
   text-align: center;
   color: var(--fg-hex);
 }
@@ -2985,23 +3275,84 @@ html.dark .studio-hand-legend {
 }
 
 .studio-sec-chip {
-  min-height: 36px;
-  padding: 0 11px;
-  font-size: 0.76rem;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 0.78rem;
   font-weight: 600;
   background: var(--muted-hex);
-  color: var(--muted-fg-hex);
+  color: var(--fg-hex);
   border: 1px solid var(--border-hex);
   border-radius: 999px;
   cursor: pointer;
 }
 
 .studio-sec-chip:hover {
-  color: var(--fg-hex);
   border-color: var(--primary-hex);
 }
 
-/* Synced Current-Bar Sheet Strip */
+/* Sound & Volume row */
+.studio-volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.studio-volume-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--primary-hex);
+  cursor: pointer;
+}
+
+.studio-volume-val {
+  min-width: 44px;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted-fg-hex);
+}
+
+.studio-midi-chip {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 10px;
+  background: var(--muted-hex);
+  color: var(--fg-hex);
+  border: 1px solid var(--border-hex);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.studio-midi-chip.is-connected {
+  background: var(--piano-green-soft);
+  color: var(--piano-green);
+  border-color: transparent;
+}
+
+.studio-midi-sound {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 10px;
+  background: var(--muted-hex);
+  color: var(--fg-hex);
+  border: 1px solid var(--border-hex);
+  cursor: pointer;
+}
+
+.studio-kbd-hint {
+  font-size: 0.75rem;
+  text-align: left;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hex);
+}
+
+/* 6. Optional Synced Current-Bar Live Staff Strip */
 .studio-sheet-strip {
   padding: 10px 12px;
   border-radius: 12px;
@@ -3036,7 +3387,7 @@ html.dark .studio-sheet-label {
 }
 
 .studio-sheet-jump {
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 10px;
   font-size: 0.76rem;
   font-weight: 600;
@@ -3174,50 +3525,33 @@ html.dark .staff-cursor {
   stroke: #60a5fa;
 }
 
-.studio-kbd-hint {
-  display: none;
-  font-size: 0.74rem;
-  text-align: center;
-}
-
-@media (min-width: 900px) {
-  .studio-kbd-hint {
-    display: block;
-  }
-}
-
-/* Mobile 390px compact polish: guarantee 44px touch targets & 0 horizontal overflow */
 @media (max-width: 639px) {
-  .studio-shell {
-    padding: 10px;
-    gap: 8px;
+  .app-nav {
+    margin-top: 8px;
+  }
+
+  .app-main {
+    padding-top: 8px;
+  }
+
+  .studio-track-select {
+    padding: 0 22px 0 9px;
+    font-size: 0.84rem;
+  }
+
+  .studio-bar-btn {
+    padding: 0 8px;
+    gap: 4px;
   }
 
   .studio-seg-btn {
     min-height: 44px;
-    min-width: 34px;
-    padding: 0 7px;
+    padding: 0 6px;
     font-size: 0.76rem;
-  }
-
-  .studio-range-label {
-    min-width: 44px;
-    font-size: 0.76rem;
-  }
-
-  .studio-cluster {
-    width: 100%;
-    justify-content: space-between;
-    gap: 4px;
-  }
-
-  .studio-header-right {
-    width: 100%;
-    justify-content: space-between;
   }
 
   .studio-chord-badge {
-    max-width: 52%;
+    max-width: 58%;
     font-size: 0.72rem;
     padding: 4px 8px;
   }
