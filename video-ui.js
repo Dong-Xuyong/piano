@@ -1260,9 +1260,25 @@
     });
   }
 
+  function setPanelVisible(visible) {
+    var root = $("vp");
+    if (!root) return;
+    if (!visible) {
+      if (fillWanted || root.classList.contains("is-fill")) exitFill();
+      pause();
+      root.hidden = true;
+      document.body.classList.remove("vp-open", "vp-mini");
+    } else if (currentPiece) {
+      root.hidden = false;
+      renderChrome();
+    }
+  }
+
   window.PianoVideoUi = {
     install: install,
     sync: sync,
+    pause: pause,
+    setPanelVisible: setPanelVisible,
     cuesFor: cuesFor,
     hasVideo: hasVideo,
     getCatalog: getCatalog,
