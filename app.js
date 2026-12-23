@@ -1,11 +1,7 @@
 /**
- * Piano dashboard plus a practice log.
- * The dashboard renders PianoCore.derive(). #/log writes practice entries
- * through GhSync (piano.json): sessions[date].entries, that day's minutes
- * and updatedAt, and the top-level updatedAt, schemaVersion, and owner.
- * Minutes stay the sum of the live entries. The piece screen also writes
- * line status, tempo logs, an edited target, and audio-take summaries.
- * Every other field is merged from the remote file.
+ * Practice-first Piano companion.
+ * Preserves 100% compatibility with PianoCore (core.js), GhSync (piano.json),
+ * AudioUi, and PianoVideoUi.
  */
 (function () {
   "use strict";
@@ -23,7 +19,9 @@
     saveTimer: null,
     stopped: false,
     editing: null,
-    images: {}
+    images: {},
+    lineFilter: "all",
+    pendingLaunch: null
   };
 
   function messageOf(err) {
@@ -71,21 +69,30 @@
     return node;
   }
 
-  function addText(parent, text) {
+  function addText(parent, text, className) {
     var span = document.createElement("span");
+    if (className) span.className = className;
     span.textContent = text;
     parent.appendChild(span);
     return span;
   }
 
-  function bar(percent) {
+  function bar(percent, secondaryPercent) {
     var wrap = el("div", "bar");
+    var main = Math.max(0, Math.min(100, isNum(percent) ? percent : 0));
     var span = document.createElement("span");
-    var width = percent;
-    if (width < 0) width = 0;
-    if (width > 100) width = 100;
-    span.style.width = width + "%";
+    span.className = "bar-fill";
+    span.style.width = main + "%";
     wrap.appendChild(span);
+    if (isNum(secondaryPercent) && secondaryPercent > 0) {
+      var extra = Math.max(0, Math.min(100 - main, secondaryPercent));
+      if (extra > 0) {
+        var mid = document.createElement("span");
+        mid.className = "bar-progress";
+        mid.style.width = extra + "%";
+        wrap.appendChild(mid);
+      }
+    }
     return wrap;
   }
 
@@ -95,8 +102,8 @@
     return h;
   }
 
-  function muted(text) {
-    var p = el("p", "muted");
+  function muted(text, className) {
+    var p = el("p", className ? "muted " + className : "muted");
     p.textContent = text;
     return p;
   }
@@ -112,8 +119,16 @@
     if (!isNum(days)) return "None";
     if (days === 0) return "Today";
     if (days === 1) return "Yesterday";
-    if (days >= 2) return days + " days ago";
+    if (days >= 2) return days + "d ago";
     return "None";
+  }
+
+  function prettyStatus(status) {
+    if (status === "learning") return "Learning";
+    if (status === "maintaining") return "Maintaining";
+    if (status === "polished") return "Polished";
+    if (status === "planned") return "Planned";
+    return status || "";
   }
 
   function round1(n) {
@@ -137,7 +152,7 @@
     var poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
     poly.setAttribute("fill", "none");
     poly.setAttribute("stroke", "currentColor");
-    poly.setAttribute("stroke-width", "1.5");
+    poly.setAttribute("stroke-width", "1.75");
     poly.setAttribute("vector-effect", "non-scaling-stroke");
 
     var parts = [];
@@ -155,7 +170,7 @@
   }
 
   function yInRange(value, min, max) {
-    var pad = 2;
+    var pad = 3;
     var inner = 40 - pad * 2;
     if (max === min) return 20;
     var t = (value - min) / (max - min);
@@ -163,11 +178,9 @@
   }
 
   function yAccuracy(value) {
-    var pad = 2;
+    var pad = 3;
     var inner = 40 - pad * 2;
-    var c = value;
-    if (c < 0) c = 0;
-    if (c > 1) c = 1;
+    var c = Math.max(0, Math.min(1, value));
     return pad + (1 - c) * inner;
   }
 
@@ -216,6 +229,130 @@
     return sparkline(values, yAccuracy);
   }
 
+  function renderPracticePulse(consistency) {
+    var root = mount("practice-pulse");
+    if (!root) return;
+    var data = consistency && typeof consistency === "object" ? consistency : {};
+    var streak = isNum(data.streak) ? data.streak : 0;
+    var weekMinutes = isNum(data.weekMinutes) ? data.weekMinutes : 0;
+    var weekGoal = data.weekGoal;
+
+    var pills = el("div", "pulse-pills");
+    var sPill = el("span", "ui-chip pulse-chip");
+    sPill.textContent = (streak === 1 ? "1-day" : streak + "-day") + " streak";
+    pills.appendChild(sPill);
+
+    var wPill = el("span", "ui-chip pulse-chip");
+    wPill.textContent = isNum(weekGoal) && weekGoal > 0
+      ? weekMinutes + " / " + weekGoal + " min wk"
+      : weekMinutes + " min this wk";
+    pills.appendChild(wPill);
+
+    root.appendChild(pills);
+
+    var logBtn = document.createElement("a");
+    logBtn.className = "ui-chip pulse-log-btn";
+    logBtn.href = "#/log";
+    logBtn.textContent = "+ Log";
+    root.appendChild(logBtn);
+  }
+
+  function renderFocus(pieces, plan) {
+    var root = mount("focus");
+    if (!root) return;
+    var catalog = window.PianoVideoUi && PianoVideoUi.getCatalog ? PianoVideoUi.getCatalog() : {};
+    var focus = window.PianoPractice ? PianoPractice.pickFocus(pieces, catalog) : null;
+    if (!focus || !focus.piece) {
+      root.hidden = true;
+      return;
+    }
+    root.hidden = false;
+    var piece = focus.piece;
+    var progress = focus.progress;
+
+    var head = el("div", "focus-head");
+    var eyebrow = el("span", "focus-eyebrow");
+    eyebrow.textContent = "Today\u2019s focus";
+    head.appendChild(eyebrow);
+    var reason = el("span", "ui-chip focus-reason");
+    reason.textContent = focus.reason;
+    head.appendChild(reason);
+    root.appendChild(head);
+
+    var title = el("h2", "focus-title");
+    title.textContent = piece.title || piece.id;
+    root.appendChild(title);
+
+    var subParts = [];
+    if (piece.composer) subParts.push(piece.composer);
+    if (progress.total) subParts.push(progress.done + "/" + progress.total + " lines (" + progress.percent + "%)");
+    var tempo = typeof PianoCore.tempoView === "function" ? PianoCore.tempoView(piece) : null;
+    var tSentence = tempoSentence(tempo);
+    if (tSentence) subParts.push(tSentence);
+    if (subParts.length) root.appendChild(muted(subParts.join(" \u00b7 "), "focus-sub"));
+
+    if (progress.total) {
+      var inProgPct = Math.round((progress.inProgress / progress.total) * 100);
+      root.appendChild(bar(progress.percent, inProgPct));
+    }
+
+    if (focus.line) {
+      var lineBox = el("div", "focus-target");
+      var lineLabel = el("span", "focus-target-label");
+      lineLabel.textContent = "Line " + focus.line.n + (focus.line.bars ? " \u00b7 Bars " + focus.line.bars : "");
+      lineBox.appendChild(lineLabel);
+      var statusChip = el("span", "ui-chip status-chip is-" + (focus.line.status || "not_started"));
+      statusChip.textContent = STATUS_TEXT[focus.line.status] || STATUS_TEXT.not_started;
+      lineBox.appendChild(statusChip);
+      root.appendChild(lineBox);
+    } else if (focus.section) {
+      var secBox = el("div", "focus-target");
+      var secLabel = el("span", "focus-target-label");
+      secLabel.textContent = "Weakest section: " + sectionLabel(focus.section);
+      secBox.appendChild(secLabel);
+      root.appendChild(secBox);
+    }
+
+    var actions = el("div", "focus-actions");
+    var startBtn = document.createElement("button");
+    startBtn.type = "button";
+    startBtn.className = "ui-btn focus-primary";
+    startBtn.textContent = focus.line ? "Practice Line " + focus.line.n : "Practice piece";
+    startBtn.addEventListener("click", function () {
+      if (focus.line && focus.hasVideo) {
+        state.pendingLaunch = { pieceId: piece.id, lineIndex: focus.lineIndex, mode: "play" };
+      }
+      openPiece(piece.id);
+    });
+    actions.appendChild(startBtn);
+
+    if (focus.hasVideo) {
+      var sheetBtn = document.createElement("button");
+      sheetBtn.type = "button";
+      sheetBtn.className = "ui-btn ui-btn-ghost focus-secondary";
+      sheetBtn.textContent = "Full-screen sheet";
+      sheetBtn.addEventListener("click", function () {
+        state.pendingLaunch = { pieceId: piece.id, lineIndex: focus.lineIndex, mode: "fullscreen" };
+        openPiece(piece.id);
+      });
+      actions.appendChild(sheetBtn);
+    }
+    root.appendChild(actions);
+
+    var planObj = plan && typeof plan === "object" ? plan : {};
+    var coachHint = "";
+    if (Array.isArray(planObj.next) && typeof planObj.next[0] === "string" && planObj.next[0]) {
+      coachHint = planObj.next[0];
+    } else if (typeof planObj.coachNote === "string" && planObj.coachNote) {
+      coachHint = planObj.coachNote;
+    }
+    if (coachHint) {
+      var note = el("p", "focus-coach");
+      note.textContent = "Coach: " + coachHint;
+      root.appendChild(note);
+    }
+  }
+
   function renderConsistency(consistency) {
     var root = mount("consistency");
     if (!root) return;
@@ -223,28 +360,33 @@
     var streak = isNum(data.streak) ? data.streak : 0;
     var weekMinutes = isNum(data.weekMinutes) ? data.weekMinutes : 0;
     var weekGoal = data.weekGoal;
+
     var stats = el("div", "stats");
 
     var streakStat = el("div", "stat");
-    streakStat.appendChild(el("div", "muted")).textContent = "Streak";
-    addText(streakStat, streak === 1 ? "1 day" : streak + " days");
+    streakStat.appendChild(el("div", "stat-label")).textContent = "Streak";
+    streakStat.appendChild(el("div", "stat-value")).textContent = streak === 1 ? "1 day" : streak + " days";
     stats.appendChild(streakStat);
 
     var lastStat = el("div", "stat");
-    lastStat.appendChild(el("div", "muted")).textContent = "Last";
-    addText(lastStat, lastPracticeLabel(data.daysSinceLast));
+    lastStat.appendChild(el("div", "stat-label")).textContent = "Last";
+    lastStat.appendChild(el("div", "stat-value")).textContent = lastPracticeLabel(data.daysSinceLast);
     stats.appendChild(lastStat);
 
     var weekStat = el("div", "stat");
-    weekStat.appendChild(el("div", "muted")).textContent = "This week";
-    addText(weekStat, weekMinutes + " min");
+    weekStat.appendChild(el("div", "stat-label")).textContent = "This week";
+    weekStat.appendChild(el("div", "stat-value")).textContent = weekMinutes + " min";
     if (isNum(weekGoal) && weekGoal > 0) {
-      weekStat.appendChild(bar((weekMinutes / weekGoal) * 100));
-      weekStat.appendChild(muted("of " + weekGoal));
+      weekStat.appendChild(el("div", "stat-sub")).textContent = "of " + weekGoal + " min";
     }
     stats.appendChild(weekStat);
 
     root.appendChild(stats);
+    if (isNum(weekGoal) && weekGoal > 0) {
+      var goalBar = bar((weekMinutes / weekGoal) * 100);
+      goalBar.classList.add("stat-bar");
+      root.appendChild(goalBar);
+    }
   }
 
   function renderPlan(plan) {
@@ -253,9 +395,7 @@
     var data = plan && typeof plan === "object" ? plan : {};
     var next = asArray(data.next);
     var note = typeof data.coachNote === "string" ? data.coachNote : "";
-    var h = heading("Next session");
-    h.className = "h2";
-    root.appendChild(h);
+    root.appendChild(heading("Next session"));
 
     var strings = [];
     var i;
@@ -277,14 +417,13 @@
       }
       root.appendChild(list);
     }
-    if (note !== "") root.appendChild(muted(note));
+    if (note !== "") root.appendChild(muted(note, "plan-note"));
   }
 
   function renderHeatmap(days) {
     var root = mount("heatmap");
     if (!root) return;
-    root.appendChild(heading("Practice"));
-    var card = el("div", "card");
+    root.appendChild(heading("Practice activity"));
     var heat = el("div", "heat");
     var list = asArray(days);
     var i;
@@ -297,12 +436,11 @@
       if (minutes === 0 || day.future === true) {
         mark.className = "off";
       } else {
-        mark.style.opacity = String(Math.max(0.2, Math.min(1, minutes / 45)));
+        mark.style.opacity = String(Math.max(0.25, Math.min(1, minutes / 45)));
       }
       heat.appendChild(mark);
     }
-    card.appendChild(heat);
-    root.appendChild(card);
+    root.appendChild(heat);
   }
 
   function sectionLabel(section) {
@@ -353,8 +491,6 @@
     return bufferToBlob(res, "application/pdf", "Sheet music file was empty");
   }
 
-  // Contents API JSON stops at 1 MB. Raw covers the PDF sizes we store; a 403
-  // falls through to the git blob endpoint, which serves the same bytes.
   function fetchScoreViaBlob(cfg, contentsUrl) {
     return fetch(contentsUrl, {
       method: "GET",
@@ -459,17 +595,18 @@
     });
   }
 
-  function sheetMusicButton(piece) {
+  function sheetMusicButton(piece, compact) {
     var path = piece && typeof piece.scorePath === "string" ? piece.scorePath : "";
     if (!path) return null;
     var button = document.createElement("button");
     button.type = "button";
-    button.className = "score-link";
-    button.textContent = "Sheet music";
+    button.className = compact ? "ui-btn ui-btn-ghost score-link is-compact" : "ui-btn ui-btn-ghost score-link";
+    button.textContent = compact ? "PDF" : "Sheet PDF";
     button.setAttribute("data-score-path", path);
     var title = piece && typeof piece.title === "string" ? piece.title : "";
-    button.setAttribute("aria-label", title ? "Sheet music for " + title : "Sheet music");
-    button.addEventListener("click", function () {
+    button.setAttribute("aria-label", title ? "Sheet music PDF for " + title : "Sheet music PDF");
+    button.addEventListener("click", function (ev) {
+      ev.stopPropagation();
       openScore(path);
     });
     if (!hasToken()) {
@@ -479,19 +616,20 @@
     return button;
   }
 
-  var STATUS_MARK = {
-    not_started: "\u2B1C Not started",
-    in_progress: "\uD83D\uDFE1 In progress",
-    done: "\u2705 Done"
+  var STATUS_TEXT = {
+    not_started: "Not started",
+    in_progress: "In progress",
+    done: "Done"
   };
 
   function pieceIdFromHash() {
     var hash = location.hash || "";
     var prefix = "#/piece/";
     if (hash.indexOf(prefix) !== 0) return "";
+    var raw = hash.slice(prefix.length).split("?")[0];
     var id = "";
     try {
-      id = decodeURIComponent(hash.slice(prefix.length));
+      id = decodeURIComponent(raw);
     } catch (err) {
       return "";
     }
@@ -499,7 +637,26 @@
     return id;
   }
 
+  function isLogRoute() {
+    var hash = location.hash || "";
+    return hash === "#/log" || hash.indexOf("#/log?") === 0;
+  }
+
+  function isProgressRoute() {
+    var hash = location.hash || "";
+    return hash === "#/progress" || hash.indexOf("#/progress?") === 0;
+  }
+
+  function logPieceQuery() {
+    var hash = location.hash || "";
+    var q = hash.indexOf("?");
+    if (q < 0) return "";
+    var params = new URLSearchParams(hash.slice(q + 1));
+    return params.get("piece") || "";
+  }
+
   function openPiece(id) {
+    state.lineFilter = "all";
     location.hash = "#/piece/" + encodeURIComponent(id);
   }
 
@@ -519,7 +676,7 @@
   function tempoSentence(view) {
     if (!view) return "";
     if (view.latest !== null && view.target !== null) {
-      return view.latest + " \u2192 " + view.target + " BPM, " + view.percent + "%";
+      return view.latest + " \u2192 " + view.target + " BPM (" + view.percent + "%)";
     }
     if (view.target !== null) return "Target " + view.target + " BPM";
     return "";
@@ -592,60 +749,251 @@
     back.addEventListener("click", closePiece);
   }
 
+  function renderPieceSwitcher(pieces, activeId) {
+    var root = mount("piece-switcher");
+    if (!root) return;
+    var list = asArray(pieces);
+    if (list.length <= 1) {
+      root.hidden = true;
+      return;
+    }
+    root.hidden = false;
+    var i;
+    for (i = 0; i < list.length; i++) {
+      (function (p) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ui-chip switcher-pill" + (p.id === activeId ? " is-active" : "");
+        btn.setAttribute("aria-current", p.id === activeId ? "page" : "false");
+        btn.setAttribute("data-piece-id", p.id);
+        var counts = PianoCore.lineCounts(p.lines);
+        var label = p.title || p.id;
+        btn.textContent = counts.total ? label + " (" + counts.done + "/" + counts.total + ")" : label;
+        btn.addEventListener("click", function () {
+          if (p.id !== activeId) openPiece(p.id);
+        });
+        root.appendChild(btn);
+      })(list[i]);
+    }
+  }
+
+  function renderPieceHero(piece, cues) {
+    var card = el("div", "ui-card piece-hero");
+    var progress = window.PianoPractice ? PianoPractice.pieceProgress(piece) : { done: 0, inProgress: 0, notStarted: 0, total: 0, percent: 0 };
+    var focus = window.PianoPractice ? PianoPractice.nextFocusLine(piece) : { line: null, lineIndex: -1, reason: "" };
+    var hasVid = !!(window.PianoVideoUi && PianoVideoUi.hasVideo && PianoVideoUi.hasVideo(piece.id));
+    var catalog = window.PianoVideoUi && PianoVideoUi.getCatalog ? PianoVideoUi.getCatalog() : {};
+    var videoEntry = catalog && catalog[piece.id];
+
+    if (progress.total) {
+      var statsRow = el("div", "piece-hero-stats");
+      addText(statsRow, progress.done + " done \u00b7 " + progress.inProgress + " practicing \u00b7 " + progress.notStarted + " left", "muted piece-hero-counts");
+      addText(statsRow, progress.percent + "%", "piece-hero-pct");
+      card.appendChild(statsRow);
+      var inProgPct = Math.round((progress.inProgress / progress.total) * 100);
+      card.appendChild(bar(progress.percent, inProgPct));
+    }
+
+    if (focus.line) {
+      var nextRow = el("div", "piece-next-row");
+      var nextInfo = el("div", "piece-next-info");
+      addText(nextInfo, focus.reason, "piece-next-eyebrow");
+      addText(nextInfo, "Line " + focus.line.n + (focus.line.bars ? " \u00b7 Bars " + focus.line.bars : ""), "piece-next-title");
+      nextRow.appendChild(nextInfo);
+
+      var nextActions = el("div", "piece-next-actions");
+      var focusCue = cues[focus.lineIndex] || null;
+      if (focusCue) {
+        var playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "ui-btn piece-next-btn";
+        playBtn.textContent = "Play";
+        playBtn.addEventListener("click", function () {
+          if (window.PianoVideoUi) PianoVideoUi.playLine(focusCue.lineIndex);
+        });
+        nextActions.appendChild(playBtn);
+
+        var loopBtn = document.createElement("button");
+        loopBtn.type = "button";
+        loopBtn.className = "ui-btn ui-btn-ghost piece-next-btn";
+        loopBtn.textContent = "Loop";
+        loopBtn.addEventListener("click", function () {
+          if (window.PianoVideoUi) PianoVideoUi.playLine(focusCue.lineIndex, { loop: true });
+        });
+        nextActions.appendChild(loopBtn);
+      }
+      nextRow.appendChild(nextActions);
+      card.appendChild(nextRow);
+    }
+
+    var toolRow = el("div", "piece-quick-tools");
+    if (hasVid) {
+      var fsBtn = document.createElement("button");
+      fsBtn.type = "button";
+      fsBtn.className = "ui-btn piece-fs-btn";
+      fsBtn.textContent = "Full-screen sheet";
+      fsBtn.addEventListener("click", function () {
+        if (window.PianoVideoUi && PianoVideoUi.openFullScreen) {
+          PianoVideoUi.openFullScreen(focus.lineIndex >= 0 ? focus.lineIndex : 0);
+        }
+      });
+      toolRow.appendChild(fsBtn);
+    }
+    var sheet = sheetMusicButton(piece, false);
+    if (sheet) toolRow.appendChild(sheet);
+
+    var quickLog = document.createElement("a");
+    quickLog.className = "ui-btn ui-btn-ghost piece-log-btn";
+    quickLog.href = "#/log?piece=" + encodeURIComponent(piece.id);
+    quickLog.textContent = "+ Log session";
+    toolRow.appendChild(quickLog);
+    card.appendChild(toolRow);
+
+    if (videoEntry && videoEntry.timingNote) {
+      var timing = el("p", "piece-timing-note");
+      timing.textContent = videoEntry.timingNote;
+      card.appendChild(timing);
+    }
+
+    return card;
+  }
+
   function renderPiece(pieces) {
     var root = document.getElementById("piece-body");
-    var heading = document.getElementById("piece-heading");
-    var count = document.getElementById("piece-count");
+    var titleEl = document.getElementById("piece-heading");
+    var subEl = document.getElementById("piece-sub");
+    var countEl = document.getElementById("piece-count");
     if (!root) return;
     while (root.firstChild) root.removeChild(root.firstChild);
     var id = pieceIdFromHash();
     if (!id) {
       if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
       if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(null);
-      if (heading) heading.textContent = "Piece";
-      if (count) count.textContent = "";
+      if (titleEl) titleEl.textContent = "Piece";
+      if (subEl) subEl.textContent = "";
+      if (countEl) countEl.textContent = "";
+      renderPieceSwitcher([], "");
       return;
     }
+    renderPieceSwitcher(pieces, id);
     var piece = findDerivedPiece(pieces, id);
     if (!piece) {
       if (window.AudioUi && AudioUi.sync) AudioUi.sync(null);
       if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(null);
-      if (heading) heading.textContent = "Piece";
-      if (count) count.textContent = "";
+      if (titleEl) titleEl.textContent = "Piece";
+      if (subEl) subEl.textContent = "";
+      if (countEl) countEl.textContent = "";
       root.appendChild(muted("That piece is not in the log."));
       return;
     }
     if (window.AudioUi && AudioUi.sync) AudioUi.sync(piece);
-    if (heading) heading.textContent = piece.title || id;
+    if (titleEl) titleEl.textContent = piece.title || id;
+    var tempo = PianoCore.tempoView(piece);
+    var subParts = [];
+    if (piece.composer) subParts.push(piece.composer);
+    var ts = tempoSentence(tempo);
+    if (ts) subParts.push(ts);
+    if (subEl) subEl.textContent = subParts.join(" \u00b7 ");
     var counts = PianoCore.lineCounts(piece.lines);
-    if (count) count.textContent = counts.total ? counts.done + "/" + counts.total : "";
-    root.appendChild(renderTempo(piece));
-    var sheet = sheetMusicButton(piece);
-    if (sheet) root.appendChild(sheet);
+    if (countEl) {
+      countEl.textContent = counts.total ? counts.done + "/" + counts.total : prettyStatus(piece.status);
+      countEl.hidden = !countEl.textContent;
+    }
+
+    if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(piece);
+    var cues = window.PianoVideoUi && PianoVideoUi.cuesFor ? PianoVideoUi.cuesFor(piece) : [];
+
+    root.appendChild(renderPieceHero(piece, cues));
+
+    var lines = asArray(piece.lines);
+    var linesSection = el("div", "lines-section");
+    if (!lines.length) {
+      linesSection.appendChild(muted("No score lines for this piece yet."));
+    } else {
+      var progress = window.PianoPractice ? PianoPractice.pieceProgress(piece) : { done: 0, inProgress: 0, notStarted: lines.length, total: lines.length };
+      var filterRow = el("div", "line-filters");
+      filterRow.setAttribute("role", "group");
+      filterRow.setAttribute("aria-label", "Filter lines");
+      var filters = [
+        { key: "all", label: "All (" + progress.total + ")" },
+        { key: "todo", label: "To learn (" + (progress.total - progress.done) + ")" },
+        { key: "in_progress", label: "Practicing (" + progress.inProgress + ")" },
+        { key: "done", label: "Done (" + progress.done + ")" }
+      ];
+      var f;
+      for (f = 0; f < filters.length; f++) {
+        (function (item) {
+          var chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "ui-chip filter-chip";
+          chip.textContent = item.label;
+          chip.setAttribute("aria-pressed", state.lineFilter === item.key ? "true" : "false");
+          chip.addEventListener("click", function () {
+            state.lineFilter = item.key;
+            paint();
+          });
+          filterRow.appendChild(chip);
+        })(filters[f]);
+      }
+      linesSection.appendChild(filterRow);
+
+      var filtered = window.PianoPractice
+        ? PianoPractice.filterLines(lines, state.lineFilter)
+        : lines.map(function (l, idx) { return { line: l, index: idx }; });
+      if (!filtered.length) {
+        linesSection.appendChild(muted("No lines match this filter."));
+      } else {
+        var i;
+        for (i = 0; i < filtered.length; i++) {
+          var item = filtered[i];
+          linesSection.appendChild(renderLine(piece, item.line, item.index, cues[item.index] || null));
+        }
+      }
+    }
+    root.appendChild(linesSection);
+
     if (window.AudioUi && typeof AudioUi.launchCard === "function") {
       root.appendChild(AudioUi.launchCard(piece));
     }
-    if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(piece);
-    var cues = window.PianoVideoUi && PianoVideoUi.cuesFor ? PianoVideoUi.cuesFor(piece) : [];
-    var lines = asArray(piece.lines);
-    if (!lines.length) {
-      root.appendChild(muted("No lines for this piece."));
-      return;
-    }
-    var i;
-    for (i = 0; i < lines.length; i++) root.appendChild(renderLine(piece, lines[i], cues[i] || null));
+    root.appendChild(renderTempo(piece));
+
     if (window.PianoVideoUi && PianoVideoUi.applyCardState) PianoVideoUi.applyCardState();
+
+    if (state.pendingLaunch && state.pendingLaunch.pieceId === piece.id) {
+      var launch = state.pendingLaunch;
+      state.pendingLaunch = null;
+      if (window.PianoVideoUi) {
+        if (launch.mode === "fullscreen" && PianoVideoUi.openFullScreen) {
+          PianoVideoUi.openFullScreen(launch.lineIndex);
+        } else if (launch.mode === "play" && launch.lineIndex >= 0 && PianoVideoUi.playLine) {
+          PianoVideoUi.playLine(launch.lineIndex);
+        }
+      }
+    }
   }
 
   function renderTempo(piece) {
     var view = PianoCore.tempoView(piece);
-    var card = el("div", "card tempo-box");
+    var drawer = document.createElement("details");
+    drawer.className = "ui-card tempo-drawer";
+    var summary = document.createElement("summary");
+    summary.className = "tempo-drawer-summary";
+    var sumLeft = el("div", "tempo-sum-left");
+    addText(sumLeft, "Tempo & BPM log", "tempo-sum-title");
+    var subText = tempoSentence(view) || "No target BPM";
+    var hint = tempoHint(view);
+    if (hint) subText += " \u00b7 " + hint;
+    addText(sumLeft, subText, "muted tempo-sum-sub");
+    summary.appendChild(sumLeft);
+    addText(summary, "Log BPM", "ui-chip tempo-sum-pill");
+    drawer.appendChild(summary);
+
+    var card = el("div", "tempo-box");
     var readout = el("p", "tempo-readout");
     readout.textContent = tempoSentence(view) || "No target BPM";
     card.appendChild(readout);
-    if (isNum(piece.scoreBpm)) card.appendChild(muted("Printed " + piece.scoreBpm));
-    var hint = tempoHint(view);
-    if (hint) card.appendChild(muted(hint)).className = "muted tempo-hint";
+    if (isNum(piece.scoreBpm)) card.appendChild(muted("Printed mark: " + piece.scoreBpm + " BPM"));
+    if (hint) card.appendChild(muted(hint, "tempo-hint"));
     var chart = tempoChart(view.points);
     if (chart) card.appendChild(chart);
     else if (!view.points.length) card.appendChild(muted("No tempos logged yet."));
@@ -662,6 +1010,7 @@
     targetLabel.appendChild(targetInput);
     var targetBtn = document.createElement("button");
     targetBtn.type = "button";
+    targetBtn.className = "ui-btn";
     targetBtn.textContent = "Set";
     targetBtn.disabled = !!state.readOnly;
     targetBtn.addEventListener("click", function () {
@@ -712,7 +1061,7 @@
     var actions = el("div", "tempo-actions");
     var save = document.createElement("button");
     save.type = "button";
-    save.className = "tempo-save";
+    save.className = "ui-btn tempo-save";
     save.textContent = "Log BPM";
     save.disabled = !!state.readOnly;
     save.addEventListener("click", function () {
@@ -730,10 +1079,10 @@
     for (s = 0; s < logs.length && shown < 8; s++) {
       shown += 1;
       var row = el("div", "tempo-log");
-      addText(row, logs[s].date + " \u00b7 " + logs[s].bpm + " BPM");
+      addText(row, logs[s].date + " \u00b7 " + logs[s].bpm + " BPM", "tempo-log-text");
       var remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "tempo-delete";
+      remove.className = "ui-btn ui-btn-ghost tempo-delete";
       remove.textContent = "Delete";
       remove.disabled = !!state.readOnly;
       remove.setAttribute("data-tempo-id", logs[s].id);
@@ -744,12 +1093,15 @@
       row.appendChild(remove);
       card.appendChild(row);
     }
-    return card;
+    drawer.appendChild(card);
+    return drawer;
   }
 
-  function renderLine(piece, line, cue) {
-    var card = el("div", "card line-card");
+  function renderLine(piece, line, lineIndex, cue) {
+    var status = line.status || "not_started";
+    var card = el("div", "ui-card line-card is-status-" + status);
     var label = "Bars " + (line.bars || String(line.n));
+    card.setAttribute("data-line-index", String(lineIndex));
     if (cue) {
       card.classList.add("has-cue");
       card.setAttribute("data-cue-index", String(cue.playIndex));
@@ -768,54 +1120,68 @@
       });
       head.appendChild(play);
     }
+    var info = el("div", "line-info");
+    var titleRow = el("div", "line-title-row");
     var bars = el("p", "line-bars");
-    bars.textContent = label;
-    head.appendChild(bars);
+    bars.textContent = "Line " + line.n + " \u00b7 " + label;
+    titleRow.appendChild(bars);
     if (cue && window.PianoVideo && PianoVideo.formatClock) {
       var stamp = el("span", "line-time");
       stamp.textContent = PianoVideo.formatClock(cue.start);
-      head.appendChild(stamp);
+      titleRow.appendChild(stamp);
     }
+    info.appendChild(titleRow);
+    if (window.AudioUi && typeof AudioUi.markForLine === "function") {
+      var mark = AudioUi.markForLine(piece, line);
+      if (mark) info.appendChild(mark);
+    }
+    head.appendChild(info);
+
+    var controls = el("div", "line-right-actions");
     if (cue) {
       var loop = document.createElement("button");
       loop.type = "button";
       loop.className = "line-loop";
-      loop.appendChild(window.PianoVideoUi && PianoVideoUi.icon ? PianoVideoUi.icon("loop") : document.createTextNode("\uD83D\uDD01"));
+      loop.appendChild(window.PianoVideoUi && PianoVideoUi.icon ? PianoVideoUi.icon("loop") : document.createTextNode("\u21bb"));
       loop.setAttribute("aria-label", "Loop " + label);
       loop.setAttribute("aria-pressed", "false");
       loop.addEventListener("click", function (ev) {
         ev.stopPropagation();
-        if (window.PianoVideoUi) PianoVideoUi.toggleLoop();
+        if (window.PianoVideoUi) PianoVideoUi.toggleLoop(cue.lineIndex);
       });
-      head.appendChild(loop);
+      controls.appendChild(loop);
     }
+
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "ui-chip line-status is-" + status;
+    button.setAttribute("aria-label", label + " status: " + (STATUS_TEXT[status] || STATUS_TEXT.not_started) + ". Tap to change.");
+    var dot = el("span", "status-dot");
+    dot.setAttribute("aria-hidden", "true");
+    button.appendChild(dot);
+    addText(button, STATUS_TEXT[status] || STATUS_TEXT.not_started);
+    button.disabled = !!state.readOnly;
+    button.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      cycleLine(piece.id, line.n, line.status);
+    });
+    controls.appendChild(button);
+    head.appendChild(controls);
     card.appendChild(head);
-    if (window.AudioUi && typeof AudioUi.markForLine === "function") {
-      var mark = AudioUi.markForLine(piece, line);
-      if (mark) card.appendChild(mark);
-    }
+
     var image = lineImage(line.image, label);
     if (cue) {
       var sheet = document.createElement("details");
       sheet.className = "line-sheet";
       var summary = document.createElement("summary");
-      summary.textContent = "Sheet";
+      summary.textContent = "Preview sheet";
       sheet.appendChild(summary);
       sheet.appendChild(image);
       card.appendChild(sheet);
     } else {
       card.appendChild(image);
     }
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "line-status";
-    button.textContent = STATUS_MARK[line.status] || STATUS_MARK.not_started;
-    button.disabled = !!state.readOnly;
-    button.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      cycleLine(piece.id, line.n, line.status);
-    });
-    card.appendChild(button);
+
     if (cue) {
       card.addEventListener("click", function (ev) {
         var target = ev.target;
@@ -877,82 +1243,98 @@
   function renderPieces(pieces) {
     var root = mount("pieces");
     if (!root) return;
-    root.appendChild(heading("Pieces"));
+    var header = el("div", "section-head");
+    header.appendChild(heading("Pieces"));
     var list = asArray(pieces);
+    if (list.length) {
+      addText(header, String(list.length), "ui-chip count-pill");
+    }
+    root.appendChild(header);
     if (!list.length) {
-      root.appendChild(muted("No pieces yet."));
+      var empty = el("div", "ui-card");
+      empty.appendChild(muted("No pieces yet."));
+      root.appendChild(empty);
       return;
     }
 
+    var grid = el("div", "pieces-grid");
     var i;
     for (i = 0; i < list.length; i++) {
-      var piece = list[i];
-      if (!piece || typeof piece !== "object") continue;
-      var card = el("div", "card");
-      var row = el("div", "row");
-      var open = document.createElement("button");
-      open.type = "button";
-      open.className = "piece-open";
-      open.textContent = typeof piece.title === "string" ? piece.title : "";
-      open.setAttribute("data-piece-id", piece.id);
-      open.addEventListener("click", function (ev) {
-        openPiece(ev.currentTarget.getAttribute("data-piece-id"));
-      });
-      row.appendChild(open);
-      var badge = el("span", "badge");
-      badge.textContent = typeof piece.status === "string" ? piece.status : "";
-      row.appendChild(badge);
-      card.appendChild(row);
-      var counts = typeof PianoCore.lineCounts === "function" ? PianoCore.lineCounts(piece.lines) : { done: 0, total: 0 };
-      var tempo = typeof PianoCore.tempoView === "function" ? PianoCore.tempoView(piece) : null;
-      var meta = [];
-      if (counts.total) meta.push(counts.done + "/" + counts.total + " lines");
-      var sentence = tempoSentence(tempo);
-      if (sentence) meta.push(sentence);
-      if (meta.length) card.appendChild(muted(meta.join(" \u00b7 "))).className = "muted piece-meta";
+      (function (piece) {
+        if (!piece || typeof piece !== "object") return;
+        var card = el("article", "ui-card piece-card");
+        var progress = window.PianoPractice ? PianoPractice.pieceProgress(piece) : { done: 0, inProgress: 0, notStarted: 0, total: 0, percent: 0 };
+        var focus = window.PianoPractice ? PianoPractice.nextFocusLine(piece) : { line: null, lineIndex: -1 };
+        var tempo = typeof PianoCore.tempoView === "function" ? PianoCore.tempoView(piece) : null;
+        var hasVid = !!(window.PianoVideoUi && PianoVideoUi.hasVideo && PianoVideoUi.hasVideo(piece.id));
 
-      if (typeof piece.composer === "string" && piece.composer !== "") {
-        card.appendChild(muted(piece.composer));
-      }
-      if (isNum(piece.targetBpm)) {
-        card.appendChild(muted("Target " + piece.targetBpm + " BPM"));
-      }
+        var top = el("div", "piece-card-top");
+        var open = document.createElement("button");
+        open.type = "button";
+        open.className = "piece-open";
+        open.textContent = typeof piece.title === "string" && piece.title ? piece.title : piece.id;
+        open.setAttribute("data-piece-id", piece.id);
+        open.addEventListener("click", function () {
+          openPiece(piece.id);
+        });
+        top.appendChild(open);
 
-      var sheet = sheetMusicButton(piece);
-      if (sheet) card.appendChild(sheet);
-
-      var sections = asArray(piece.sections);
-      var s;
-      for (s = 0; s < sections.length; s++) {
-        var section = sections[s];
-        if (!section || typeof section !== "object") continue;
-        var latest = section.latest && typeof section.latest === "object" ? section.latest : null;
-        var secRow = el("div", "row");
-        addText(secRow, sectionLabel(section));
-        if (latest) {
-          var short = handsShort(latest.hands);
-          if (short) {
-            var handsBadge = el("span", "badge");
-            handsBadge.textContent = short;
-            secRow.appendChild(handsBadge);
-          }
+        if (typeof piece.status === "string" && piece.status) {
+          var badge = el("span", "ui-chip piece-status-badge is-" + piece.status);
+          badge.textContent = prettyStatus(piece.status);
+          top.appendChild(badge);
         }
-        if (latest && isNum(latest.cleanBpm)) {
-          addText(secRow, latest.cleanBpm + " BPM");
-        } else {
-          addText(secRow, "No tempo yet");
-        }
-        card.appendChild(secRow);
+        card.appendChild(top);
 
-        if (latest && isNum(section.targetBpm) && section.targetBpm > 0 && isNum(latest.cleanBpm)) {
-          card.appendChild(bar((latest.cleanBpm / section.targetBpm) * 100));
+        var metaParts = [];
+        if (typeof piece.composer === "string" && piece.composer) metaParts.push(piece.composer);
+        if (progress.total) metaParts.push(progress.done + "/" + progress.total + " lines");
+        var sentence = tempoSentence(tempo);
+        if (sentence) metaParts.push(sentence);
+        if (metaParts.length) {
+          card.appendChild(muted(metaParts.join(" \u00b7 "), "piece-meta"));
         }
 
-        var chart = bpmChart(asArray(section.history));
-        if (chart) card.appendChild(chart);
-      }
-      root.appendChild(card);
+        if (progress.total) {
+          var inProgPct = Math.round((progress.inProgress / progress.total) * 100);
+          card.appendChild(bar(progress.percent, inProgPct));
+        }
+
+        var foot = el("div", "piece-card-foot");
+        var nextHint = el("span", "muted piece-next-hint");
+        if (focus.line) {
+          nextHint.textContent = "Next: Line " + focus.line.n + (focus.line.bars ? " (Bars " + focus.line.bars + ")" : "");
+        } else if (hasVid) {
+          nextHint.textContent = "Tutorial ready";
+        }
+        foot.appendChild(nextHint);
+
+        var actions = el("div", "piece-card-actions");
+        var sheet = sheetMusicButton(piece, true);
+        if (sheet) actions.appendChild(sheet);
+
+        var goBtn = document.createElement("button");
+        goBtn.type = "button";
+        goBtn.className = "ui-btn piece-go-btn";
+        goBtn.textContent = "Practice";
+        goBtn.setAttribute("aria-label", "Practice " + (piece.title || piece.id));
+        goBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          openPiece(piece.id);
+        });
+        actions.appendChild(goBtn);
+        foot.appendChild(actions);
+        card.appendChild(foot);
+
+        card.addEventListener("click", function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest("button, a")) return;
+          openPiece(piece.id);
+        });
+
+        grid.appendChild(card);
+      })(list[i]);
     }
+    root.appendChild(grid);
   }
 
   function renderEar(drills) {
@@ -969,20 +1351,18 @@
     for (i = 0; i < list.length; i++) {
       var drill = list[i];
       if (!drill || typeof drill !== "object") continue;
-      var card = el("div", "card");
-      var name = document.createElement("div");
-      name.textContent = typeof drill.drill === "string" ? drill.drill : "";
-      card.appendChild(name);
-
+      var block = el("div", "sub-block");
+      var row = el("div", "row");
+      addText(row, typeof drill.drill === "string" ? drill.drill : "", "sub-title");
       var points = asArray(drill.points);
-      var chart = accuracyChart(points);
-      if (chart) card.appendChild(chart);
-
       var last = points.length ? points[points.length - 1] : null;
       if (last && typeof last === "object" && isNum(last.accuracy)) {
-        card.appendChild(muted(Math.round(last.accuracy * 100) + "% last"));
+        addText(row, Math.round(last.accuracy * 100) + "% last", "muted tabular");
       }
-      root.appendChild(card);
+      block.appendChild(row);
+      var chart = accuracyChart(points);
+      if (chart) block.appendChild(chart);
+      root.appendChild(block);
     }
   }
 
@@ -996,17 +1376,15 @@
       return;
     }
 
-    var card = el("div", "card");
     var chart = accuracyChart(list);
-    if (chart) card.appendChild(chart);
+    if (chart) root.appendChild(chart);
 
     var last = list[list.length - 1];
     if (last && typeof last === "object" && isNum(last.accuracy)) {
       var level = last.level;
       var levelText = level === undefined || level === null ? "" : String(level);
-      card.appendChild(muted("Level " + levelText + " \u00b7 " + Math.round(last.accuracy * 100) + "%"));
+      root.appendChild(muted("Level " + levelText + " \u00b7 " + Math.round(last.accuracy * 100) + "%", "tabular"));
     }
-    root.appendChild(card);
   }
 
   function renderRecordings(items) {
@@ -1019,33 +1397,30 @@
       return;
     }
 
-    var card = el("div", "card");
     var i;
     for (i = 0; i < list.length; i++) {
       var item = list[i] && typeof list[i] === "object" ? list[i] : {};
-      var row = el("div", "row");
-      addText(row, typeof item.date === "string" ? item.date : "");
-      addText(row, typeof item.pieceTitle === "string" ? item.pieceTitle : "");
-      if (typeof item.sectionLabel === "string" && item.sectionLabel !== "") {
-        addText(row, item.sectionLabel);
-      }
-      if (isNum(item.bpm)) addText(row, item.bpm + " BPM");
+      var row = el("div", "row rec-row");
+      var left = el("div", "rec-meta");
+      addText(left, typeof item.pieceTitle === "string" ? item.pieceTitle : "", "sub-title");
+      var bits = [];
+      if (typeof item.date === "string" && item.date) bits.push(item.date);
+      if (typeof item.sectionLabel === "string" && item.sectionLabel) bits.push(item.sectionLabel);
+      if (isNum(item.bpm)) bits.push(item.bpm + " BPM");
+      if (typeof item.note === "string" && item.note) bits.push(item.note);
+      if (bits.length) left.appendChild(muted(bits.join(" \u00b7 ")));
+      row.appendChild(left);
       if (isHttpUrl(item.url)) {
         var link = document.createElement("a");
+        link.className = "ui-chip";
         link.setAttribute("href", item.url);
         link.setAttribute("target", "_blank");
         link.setAttribute("rel", "noopener noreferrer");
         link.textContent = "Listen";
         row.appendChild(link);
       }
-      if (typeof item.note === "string" && item.note !== "") {
-        var note = el("span", "muted");
-        note.textContent = item.note;
-        row.appendChild(note);
-      }
-      card.appendChild(row);
+      root.appendChild(row);
     }
-    root.appendChild(card);
   }
 
   function renderInsights(items) {
@@ -1065,21 +1440,21 @@
       root.appendChild(muted("No insights yet."));
       return;
     }
-    var card = el("div", "card");
     for (i = 0; i < texts.length; i++) {
       var p = el("p", "insight");
       p.textContent = texts[i];
-      card.appendChild(p);
+      root.appendChild(p);
     }
-    root.appendChild(card);
   }
 
   function render(view) {
     var data = view && typeof view === "object" ? view : {};
+    renderPracticePulse(data.consistency);
+    renderFocus(data.pieces, data.plan);
+    renderPieces(data.pieces);
     renderConsistency(data.consistency);
     renderPlan(data.plan);
     renderHeatmap(data.heatmap);
-    renderPieces(data.pieces);
     renderPiece(data.pieces);
     renderEar(data.ear);
     renderSight(data.sight);
@@ -1121,14 +1496,14 @@
   }
 
   function fieldFocused() {
-    var el = document.activeElement;
-    if (!el || !el.tagName) return false;
-    var tag = el.tagName;
+    var elNode = document.activeElement;
+    if (!elNode || !elNode.tagName) return false;
+    var tag = elNode.tagName;
     if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
     var log = document.getElementById("log");
     var piece = document.getElementById("piece");
-    if (log && log.contains && log.contains(el)) return true;
-    return !!(piece && piece.contains && piece.contains(el));
+    if (log && log.contains && log.contains(elNode)) return true;
+    return !!(piece && piece.contains && piece.contains(elNode));
   }
 
   function showError(text) {
@@ -1150,27 +1525,33 @@
     if (format) format.hidden = !state.readOnly;
   }
 
-  function isLogRoute() {
-    var hash = location.hash || "";
-    return hash === "#/log" || hash.indexOf("#/log?") === 0;
-  }
-
   function route() {
     var log = isLogRoute();
+    var progress = isProgressRoute();
     var piece = !!pieceIdFromHash();
-    var ids = ["consistency", "plan", "heatmap", "pieces", "ear", "sight", "recordings", "insights"];
-    var i;
-    for (i = 0; i < ids.length; i++) {
-      var node = document.getElementById(ids[i]);
-      if (node) node.hidden = log || piece;
-    }
-    var section = document.getElementById("log");
-    if (section) section.hidden = !log;
+    var practice = !log && !progress && !piece;
+
+    var viewPractice = document.getElementById("view-practice");
+    var viewProgress = document.getElementById("view-progress");
     var pieceSection = document.getElementById("piece");
-    if (pieceSection) pieceSection.hidden = !piece || log;
-    if (piece && !log) window.scrollTo(0, 0);
-    var link = document.querySelector("a.log-link");
-    if (link) link.hidden = log || piece;
+    var logSection = document.getElementById("log");
+    var nav = document.getElementById("app-nav");
+
+    if (viewPractice) viewPractice.hidden = !practice;
+    if (viewProgress) viewProgress.hidden = !progress;
+    if (pieceSection) pieceSection.hidden = !piece;
+    if (logSection) logSection.hidden = !log;
+    if (nav) nav.hidden = piece;
+
+    var tabs = document.querySelectorAll("#app-nav .nav-tab");
+    var activeTab = log ? "log" : (progress ? "progress" : "practice");
+    var i;
+    for (i = 0; i < tabs.length; i++) {
+      var key = tabs[i].getAttribute("data-nav");
+      tabs[i].setAttribute("aria-current", key === activeTab ? "page" : "false");
+    }
+
+    if (piece) window.scrollTo(0, 0);
   }
 
   function toggleOther() {
@@ -1208,7 +1589,7 @@
     if (titleEl) titleEl.disabled = lock;
     if (saveEl) {
       saveEl.disabled = lock;
-      saveEl.textContent = editing ? "Update" : "Save";
+      saveEl.textContent = editing ? "Update entry" : "Save practice";
     }
     if (cancelEl) cancelEl.hidden = !editing;
     var chips = document.querySelectorAll("#log-form [data-minutes]");
@@ -1255,7 +1636,7 @@
     if (minutesEl) minutesEl.value = "";
     if (noteEl) noteEl.value = "";
     if (titleEl) titleEl.value = "";
-    fillPieces("");
+    fillPieces(logPieceQuery());
     showError("");
     syncFormMode();
   }
@@ -1270,29 +1651,27 @@
     var goal = doc && doc.profile && typeof doc.profile.weeklyMinutesGoal === "number"
       ? doc.profile.weeklyMinutesGoal
       : null;
-    var card = el("div", "card");
     if (goal !== null) {
       var line = el("p", "log-total");
       line.textContent = total + " of " + goal + " min";
-      card.appendChild(line);
-      if (goal > 0) card.appendChild(bar((total / goal) * 100));
+      root.appendChild(line);
+      if (goal > 0) root.appendChild(bar((total / goal) * 100));
     } else if (total > 0) {
       var plain = el("p", "log-total");
       plain.textContent = total + " min";
-      card.appendChild(plain);
+      root.appendChild(plain);
     }
     var pieces = PianoCore.minutesByPiece(doc, PianoCore.weekDates(day));
     if (!pieces.length) {
-      card.appendChild(muted(total > 0 ? "No minutes by piece yet." : "No practice logged this week."));
+      root.appendChild(muted(total > 0 ? "No minutes by piece yet." : "No practice logged this week."));
     } else {
       for (var i = 0; i < pieces.length; i++) {
         var row = el("div", "row");
         addText(row, pieces[i].pieceTitle);
-        addText(row, pieces[i].minutes + " min");
-        card.appendChild(row);
+        addText(row, pieces[i].minutes + " min", "tabular");
+        root.appendChild(row);
       }
     }
-    root.appendChild(card);
   }
 
   function findEntry(doc, date, id) {
@@ -1306,7 +1685,7 @@
     return null;
   }
 
-  function appendEntryRows(card, rows) {
+  function appendEntryRows(container, rows) {
     var i;
     for (i = 0; i < rows.length; i++) {
       var item = rows[i];
@@ -1320,7 +1699,7 @@
       if (typeof entry.note === "string" && entry.note !== "") bits.push(entry.note);
       text.textContent = bits.join(" \u00b7 ");
       if (entry.id === "ps_legacy" || entry.source === "legacy") {
-        var tag = el("span", "badge");
+        var tag = el("span", "ui-chip legacy-tag");
         tag.textContent = "Legacy";
         text.appendChild(document.createTextNode(" "));
         text.appendChild(tag);
@@ -1330,11 +1709,13 @@
         var actions = el("div", "log-row-actions");
         var edit = document.createElement("button");
         edit.type = "button";
+        edit.className = "ui-btn ui-btn-ghost";
         edit.textContent = "Edit";
         edit.setAttribute("data-edit-date", item.date);
         edit.setAttribute("data-edit-id", entry.id || "");
         var remove = document.createElement("button");
         remove.type = "button";
+        remove.className = "ui-btn ui-btn-ghost";
         remove.textContent = "Delete";
         remove.setAttribute("data-delete-date", item.date);
         remove.setAttribute("data-delete-id", entry.id || "");
@@ -1342,16 +1723,16 @@
         actions.appendChild(remove);
         row.appendChild(actions);
       }
-      card.appendChild(row);
+      container.appendChild(row);
     }
   }
 
   function renderGroup(root, title, rows, emptyText) {
-    root.appendChild(heading(title));
-    var card = el("div", "card");
-    if (!rows.length) card.appendChild(muted(emptyText));
-    else appendEntryRows(card, rows);
-    root.appendChild(card);
+    var group = el("div", "log-group");
+    group.appendChild(heading(title));
+    if (!rows.length) group.appendChild(muted(emptyText));
+    else appendEntryRows(group, rows);
+    root.appendChild(group);
   }
 
   function renderList(doc, day) {
@@ -1378,7 +1759,10 @@
     renderList(doc, day);
     if (!fieldFocused()) {
       ensureDate();
-      if (!state.editing) fillPieces();
+      if (!state.editing) {
+        var preselect = logPieceQuery();
+        fillPieces(preselect || undefined);
+      }
     }
     syncFormMode();
     renderBanners();
@@ -1439,7 +1823,7 @@
       state.savePending = false;
       if (PianoCore.isConflict(err)) {
         state.stopped = true;
-        setSync("⚠️ Not saved, reload");
+        setSync("Not saved, reload");
         return;
       }
       setSync(messageOf(err));
@@ -1677,7 +2061,7 @@
     if (window.PianoVideoUi && typeof PianoVideoUi.install === "function") {
       PianoVideoUi.install({
         onCatalog: function () {
-          if (pieceIdFromHash() && state.doc) paint();
+          if (state.doc) paint();
         }
       });
     }

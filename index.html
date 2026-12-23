@@ -8,56 +8,84 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Encode+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="dong-ui/theme.css" />
-  <link rel="stylesheet" href="/ui/shell.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="dong-ui/theme.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=11" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <script src="dong-ui/theme.js"></script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Crect x='6' y='7' width='5' height='18' rx='1' fill='%23fff'/%3E%3Crect x='13.5' y='7' width='5' height='18' rx='1' fill='%23fff'/%3E%3Crect x='21' y='7' width='5' height='18' rx='1' fill='%23fff'/%3E%3Crect x='10' y='7' width='3.5' height='11' rx='0.75' fill='%230d0b08'/%3E%3Crect x='18.5' y='7' width='3.5' height='11' rx='0.75' fill='%230d0b08'/%3E%3C/svg%3E" />
+  <script src="dong-ui/theme.js?v=2"></script>
 </head>
-<body class="dx">
-  <header class="dx-header">
-    <h1 class="dx-title"><a class="dx-title-link" href="https://dong-xuyong.github.io/" aria-label="Back to apps hub">Piano</a></h1>
-    <div class="dx-actions">
-      <p id="sync">Not synced</p>
-      <button type="button" data-dong-theme-toggle aria-label="Toggle color theme"></button>
+<body>
+  <header class="dong-topbar nav-glass">
+    <div class="topbar-left">
+      <a class="hub-link ui-chip" href="https://dong-xuyong.github.io/" aria-label="Back to apps hub">
+        <span aria-hidden="true">&#8592;</span> Hub
+      </a>
+      <h1 class="topbar-title"><a class="topbar-title-link" href="#/">Piano</a></h1>
+    </div>
+    <div class="topbar-right">
+      <p id="sync" class="sync-pill" aria-live="polite">Not synced</p>
     </div>
   </header>
-  <main class="dx-main">
-    <a class="log-link dx-btn" href="#/log">Log practice</a>
-    <p id="demo-banner" class="demo-banner" hidden>Demo data</p>
-    <p id="format-banner" class="format-banner" hidden>Newer data format, update the app</p>
-    <section id="consistency" class="dx-card" aria-label="Consistency"></section>
-    <section id="plan" class="dx-card" aria-label="Next session"></section>
-    <section id="heatmap" class="dx-card" aria-label="Practice heatmap"></section>
-    <section id="pieces" class="dx-card" aria-label="Pieces"></section>
+
+  <nav id="app-nav" class="app-nav" aria-label="Main sections">
+    <a class="nav-tab ui-chip" href="#/" data-nav="practice">Practice</a>
+    <a class="nav-tab ui-chip" href="#/progress" data-nav="progress">Progress</a>
+    <a class="nav-tab ui-chip" href="#/log" data-nav="log">Log</a>
+  </nav>
+
+  <main class="app-main">
+    <p id="demo-banner" class="demo-banner ui-card" hidden>Demo data &middot; Connect GitHub to sync your progress and sheet music</p>
+    <p id="format-banner" class="format-banner ui-card" hidden>Newer data format &mdash; update the app to edit</p>
+
+    <div id="view-practice">
+      <section id="practice-pulse" class="pulse-strip" aria-label="Practice summary"></section>
+      <section id="focus" class="ui-card focus-card" aria-label="Today's focus"></section>
+      <section id="pieces" class="pieces-section" aria-label="Pieces"></section>
+    </div>
+
+    <div id="view-progress" hidden>
+      <section id="consistency" class="ui-card" aria-label="Consistency"></section>
+      <section id="plan" class="ui-card" aria-label="Next session"></section>
+      <section id="heatmap" class="ui-card" aria-label="Practice heatmap"></section>
+      <section id="insights" class="ui-card" aria-label="Insights"></section>
+      <section id="ear" class="ui-card" aria-label="Ear training"></section>
+      <section id="sight" class="ui-card" aria-label="Sight reading"></section>
+      <section id="recordings" class="ui-card" aria-label="Recordings"></section>
+    </div>
+
     <section id="piece" hidden>
-      <div class="piece-top">
-        <button type="button" id="piece-back" aria-label="Back to pieces">✕</button>
-        <h2 id="piece-heading">Piece</h2>
-        <p id="piece-count"></p>
+      <div class="piece-top nav-glass">
+        <button type="button" id="piece-back" class="ui-btn ui-btn-ghost piece-back-btn" aria-label="Back to pieces">&#8592;</button>
+        <div class="piece-top-meta">
+          <h2 id="piece-heading">Piece</h2>
+          <p id="piece-sub" class="muted piece-sub"></p>
+        </div>
+        <p id="piece-count" class="piece-count ui-chip"></p>
       </div>
+      <div id="piece-switcher" class="piece-switcher" role="navigation" aria-label="Switch piece"></div>
       <div id="piece-body"></div>
       <div id="audio-layer"></div>
     </section>
-    <section id="ear" class="dx-card" aria-label="Ear training"></section>
-    <section id="sight" class="dx-card" aria-label="Sight reading"></section>
-    <section id="recordings" class="dx-card" aria-label="Recordings"></section>
-    <section id="insights" class="dx-card" aria-label="Insights"></section>
+
     <section id="log" hidden>
-      <p class="log-back"><a class="dx-btn dx-btn--ghost" href="#/">Dashboard</a></p>
-      <form id="log-form" class="card dx-card" autocomplete="off">
-        <h2>Log practice</h2>
-        <label for="log-date">Date
-          <input id="log-date" name="date" type="date" required />
-        </label>
-        <label for="log-minutes">Minutes
-          <input id="log-minutes" name="minutes" type="text" inputmode="numeric" required />
-        </label>
+      <form id="log-form" class="ui-card log-form" autocomplete="off">
+        <div class="section-head">
+          <h2>Log practice</h2>
+          <a class="ui-chip log-back-chip" href="#/">Back to Practice</a>
+        </div>
+        <div class="log-grid">
+          <label for="log-date">Date
+            <input id="log-date" name="date" type="date" required />
+          </label>
+          <label for="log-minutes">Minutes
+            <input id="log-minutes" name="minutes" type="text" inputmode="numeric" placeholder="20" required />
+          </label>
+        </div>
         <div class="chips" role="group" aria-label="Quick minutes">
-          <button type="button" data-minutes="10">10</button>
-          <button type="button" data-minutes="20">20</button>
-          <button type="button" data-minutes="30">30</button>
-          <button type="button" data-minutes="45">45</button>
+          <button type="button" class="ui-chip" data-minutes="10">10 min</button>
+          <button type="button" class="ui-chip" data-minutes="20">20 min</button>
+          <button type="button" class="ui-chip" data-minutes="30">30 min</button>
+          <button type="button" class="ui-chip" data-minutes="45">45 min</button>
         </div>
         <label for="log-piece">Piece
           <select id="log-piece" name="piece"></select>
@@ -66,31 +94,60 @@
           <input id="log-piece-title" name="pieceTitle" type="text" maxlength="120" />
         </label>
         <label for="log-note">Note
-          <input id="log-note" name="note" type="text" maxlength="500" />
+          <input id="log-note" name="note" type="text" maxlength="500" placeholder="What felt smoother or needs work?" />
         </label>
         <p id="log-error" class="log-error" hidden></p>
         <div class="log-actions">
-          <button type="submit" id="log-save">Save</button>
-          <button type="button" id="log-cancel" hidden>Cancel</button>
+          <button type="submit" id="log-save" class="ui-btn">Save practice</button>
+          <button type="button" id="log-cancel" class="ui-btn ui-btn-ghost" hidden>Cancel</button>
         </div>
       </form>
-      <div id="log-summary" class="dx-card"></div>
-      <div id="log-list" class="dx-card"></div>
+      <div id="log-summary" class="ui-card"></div>
+      <div id="log-list" class="ui-card"></div>
     </section>
   </main>
+
   <div id="vp" class="vp is-mini" hidden>
     <div class="vp-sheet" role="region" aria-label="Tutorial player">
-      <div id="yt-frame" class="yt-frame">
-        <div id="yt-player"></div>
+      <div class="vp-fill-head">
+        <div class="vp-fill-meta">
+          <p id="vp-fill-title" class="vp-fill-title"></p>
+          <div class="vp-fill-badges">
+            <span id="vp-pass-badge" class="ui-chip vp-badge" hidden></span>
+            <span id="vp-loop-badge" class="ui-chip vp-badge is-accent" hidden></span>
+          </div>
+        </div>
+        <div class="vp-fill-actions">
+          <button type="button" id="vp-zoom" class="ui-chip vp-chip-btn" aria-pressed="false" aria-label="Toggle zoomed sheet" hidden>Zoom</button>
+          <button type="button" id="vp-exit" class="vp-icon" aria-label="Exit full screen" hidden></button>
+        </div>
       </div>
-      <button type="button" id="vp-title-btn" class="vp-title-btn" aria-expanded="false">
-        <span id="vp-title" class="vp-title">No video yet</span>
-        <span id="vp-channel" class="vp-channel"></span>
-      </button>
-      <p id="vp-empty" class="vp-empty" hidden>No video yet</p>
+
+      <div class="vp-head">
+        <div id="yt-frame" class="yt-frame">
+          <div id="yt-player"></div>
+        </div>
+        <button type="button" id="vp-title-btn" class="vp-title-btn" aria-expanded="false">
+          <span id="vp-title" class="vp-title">No video yet</span>
+          <span id="vp-channel" class="vp-channel"></span>
+        </button>
+        <div class="vp-head-actions">
+          <button type="button" id="vp-full" class="ui-chip vp-full-pill" aria-label="Full screen sheet music" hidden></button>
+          <button type="button" id="vp-toggle" class="vp-icon" aria-label="Expand player" aria-expanded="false"></button>
+        </div>
+      </div>
+
+      <p id="vp-empty" class="vp-empty" hidden>No video yet for this piece.</p>
       <p id="vp-note" class="vp-note" hidden></p>
+
       <div id="vp-score" class="vp-score" hidden>
-        <p id="vp-bar-label" class="vp-bar-label">Bar</p>
+        <div class="vp-score-bar">
+          <p id="vp-bar-label" class="vp-bar-label">Bar</p>
+          <div class="vp-score-pills">
+            <button type="button" id="vp-pass-toggle" class="ui-chip vp-mini-pill" hidden></button>
+            <span id="vp-ab-status" class="ui-chip vp-mini-pill is-accent" hidden></span>
+          </div>
+        </div>
         <div id="vp-score-scroll" class="vp-score-scroll">
           <div id="vp-score-stage" class="vp-score-stage">
             <img id="vp-score-img" class="vp-score-img" alt="" hidden />
@@ -98,34 +155,43 @@
           </div>
         </div>
       </div>
-      <div class="vp-seek">
-        <span id="vp-now" class="vp-time">0:00</span>
-        <div id="vp-bar" class="vp-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-          <div id="vp-fill" class="vp-fill"></div>
-          <div id="vp-knob" class="vp-knob"></div>
+
+      <div class="vp-dock">
+        <div class="vp-seek">
+          <span id="vp-now" class="vp-time">0:00</span>
+          <div id="vp-bar" class="vp-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <div id="vp-loop-band" class="vp-loop-band" hidden></div>
+            <div id="vp-fill" class="vp-fill"></div>
+            <div id="vp-knob" class="vp-knob"></div>
+          </div>
+          <span id="vp-dur" class="vp-time">0:00</span>
         </div>
-        <span id="vp-dur" class="vp-time">0:00</span>
-      </div>
-      <div class="vp-controls">
-        <button type="button" id="vp-back" class="vp-icon" aria-label="Back 5 seconds"></button>
-        <button type="button" id="vp-play" class="vp-icon vp-play" aria-label="Play"></button>
-        <button type="button" id="vp-fwd" class="vp-icon" aria-label="Forward 5 seconds"></button>
-        <div id="vp-rates" class="vp-rates" role="group" aria-label="Playback speed"></div>
-        <button type="button" id="vp-loop" class="vp-icon" aria-label="Loop section" aria-pressed="false" hidden></button>
-        <button type="button" id="vp-video" class="vp-rate" aria-label="Show video" aria-pressed="false" hidden>Video</button>
-        <button type="button" id="vp-full" class="vp-icon" aria-label="Full screen" hidden></button>
-        <button type="button" id="vp-exit" class="vp-icon" aria-label="Exit full screen" hidden></button>
-        <button type="button" id="vp-toggle" class="vp-icon" aria-label="Expand player" aria-expanded="false"></button>
+
+        <div class="vp-controls">
+          <div class="vp-transport">
+            <button type="button" id="vp-back" class="vp-icon" aria-label="Back 5 seconds"></button>
+            <button type="button" id="vp-play" class="vp-icon vp-play" aria-label="Play"></button>
+            <button type="button" id="vp-fwd" class="vp-icon" aria-label="Forward 5 seconds"></button>
+          </div>
+          <div id="vp-rates" class="vp-rates" role="group" aria-label="Playback speed"></div>
+          <div class="vp-tools">
+            <button type="button" id="vp-loop" class="vp-icon" aria-label="Loop current line" aria-pressed="false" hidden></button>
+            <button type="button" id="vp-ab" class="ui-chip vp-chip-btn" aria-label="Set A to B loop" aria-pressed="false" hidden>A–B</button>
+            <button type="button" id="vp-video" class="ui-chip vp-chip-btn" aria-label="Show video" aria-pressed="false" hidden>Video</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
+
   <script src="dong-ui/gh-sync.js"></script>
-  <script src="video.js?v=4"></script>
+  <script src="video.js?v=5"></script>
+  <script src="practice.js?v=1"></script>
   <script src="core.js?v=5"></script>
   <script src="audio-rules.js?v=1"></script>
   <script src="audio-analyze.js?v=1"></script>
-  <script src="audio-ui.js?v=1"></script>
-  <script src="video-ui.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="audio-ui.js?v=2"></script>
+  <script src="video-ui.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

@@ -114,52 +114,54 @@
   }
 
   function launchCard(piece) {
-    var card = el("div", "card audio-launch");
+    var card = el("div", "ui-card audio-launch");
     if (!window.AudioRules || !window.AudioAnalyze) {
       card.appendChild(text("Audio analysis did not load."));
       return card;
     }
+    var head = el("div", "audio-launch-head");
     var title = el("p", "audio-launch-title");
-    title.textContent = "Listen";
-    card.appendChild(title);
+    title.textContent = "Tempo check";
+    head.appendChild(title);
     var spans = spansOf(piece);
-    var label = document.createElement("label");
-    label.className = "audio-span-label";
-    label.textContent = "Section or line";
     var select = document.createElement("select");
     select.id = "audio-span";
+    select.setAttribute("aria-label", "Section or line for tempo check");
     var i;
     for (i = 0; i < spans.length; i++) {
       var option = document.createElement("option");
       option.value = spans[i].key;
-      var bpm = isNum(spans[i].targetBpm) ? " · " + formatBpm(spans[i].targetBpm) + " BPM" : "";
-      option.textContent = spans[i].label + " · bars " + spans[i].bars + bpm;
+      var bpm = isNum(spans[i].targetBpm) ? " \u00b7 " + formatBpm(spans[i].targetBpm) + " BPM" : "";
+      option.textContent = spans[i].label + " \u00b7 bars " + spans[i].bars + bpm;
       select.appendChild(option);
     }
     if (selectedKey) select.value = selectedKey;
     if (select.value) selectedKey = select.value;
     select.addEventListener("change", function () { selectedKey = select.value; });
-    label.appendChild(select);
-    card.appendChild(label);
     var current = findSpan(piece, select.value);
     if (current) {
       var meta = el("p", "muted audio-meta");
-      meta.textContent = beatName(current.beatUnit) + " · " + (current.timeSignature || "") + " · " + current.beatsPerBar + " per bar";
-      card.appendChild(meta);
+      meta.textContent = beatName(current.beatUnit) + " \u00b7 " + (current.timeSignature || "") + " \u00b7 " + current.beatsPerBar + "/bar";
+      head.appendChild(meta);
     }
+    card.appendChild(head);
+    var label = document.createElement("label");
+    label.className = "audio-span-label";
+    label.appendChild(select);
+    card.appendChild(label);
     var row = el("div", "audio-actions");
     var record = document.createElement("button");
     record.type = "button";
-    record.className = "audio-record";
-    record.textContent = "\uD83C\uDF99\uFE0F Record";
+    record.className = "ui-btn audio-record";
+    record.textContent = "Record";
     record.addEventListener("click", function () {
       selectedKey = select.value;
       openRecorder(piece, findSpan(piece, select.value));
     });
     var upload = document.createElement("button");
     upload.type = "button";
-    upload.className = "audio-upload";
-    upload.textContent = "\uD83D\uDCC1 Upload";
+    upload.className = "ui-btn ui-btn-ghost audio-upload";
+    upload.textContent = "Upload";
     upload.addEventListener("click", function () {
       selectedKey = select.value;
       layerNode();
