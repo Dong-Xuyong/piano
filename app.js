@@ -1654,7 +1654,17 @@
     } else if (practice) {
       var homeSlot = document.getElementById("studio-home-slot");
       if (homeSlot && window.PianoStudioUi && typeof PianoStudioUi.mount === "function") {
-        PianoStudioUi.mount(homeSlot, { context: "home" });
+        PianoStudioUi.mount(homeSlot, {
+          context: "home",
+          hasPiece: function (id) {
+            return !!(state.doc && state.doc.pieces && state.doc.pieces[id]);
+          },
+          onOpenPieceTab: function (pieceId, tab) {
+            state.lineFilter = "all";
+            state.pieceTab = tab === "audio" ? "audio" : "sheet";
+            location.hash = "#/piece/" + encodeURIComponent(pieceId);
+          }
+        });
       }
     } else {
       if (window.PianoStudioUi && typeof PianoStudioUi.unmount === "function") {

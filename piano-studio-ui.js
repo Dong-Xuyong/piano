@@ -4,10 +4,17 @@
   var Engine = root.PianoStudioEngine;
   var AudioEngine = root.PianoAudio;
   var MidiEngine = root.PianoMidi;
+  var MidiParser = root.MidiFileParser;
   var RendererFactory = root.Piano3DRenderer;
 
   var TRACKS_URL = "data/tracks.json";
   var LAYOUT_URL = "data/score-layout.json";
+  var REPERTOIRE_IDS = {
+    "river-flows-in-you": true,
+    "comptine-d-un-autre-ete": true,
+    "nuvole-bianche": true,
+    "the-entertainer": true
+  };
 
   var catalog = null;
   var scoreLayout = null;
@@ -20,13 +27,16 @@
     context: "home", // "home" | "piece"
     piece: null,
     onOpenSheetVideo: null,
+    onOpenPieceTab: null,
+    hasPiece: null,
     getLineImageUrl: null,
     renderer: null,
     rendererReady: false,
+    resizeObserver: null,
     rafId: 0,
     lastFrameMs: 0,
 
-    // View & keyboard options
+    // View, audio & keyboard options
     cameraMode: "player",
     windowRange: null,
     labelMode: "ag",
@@ -37,18 +47,28 @@
     sustainSpace: false,
     sustainMidi: false,
     midiLocalAudio: true,
+    midiConnected: false,
+    volume: 0.85,
+    muted: false,
+    showLiveStaff: false,
+
+    // UI overlays
+    settingsOpen: false,
+    fullscreen: false,
+    nativeFullscreen: false,
+    customTrackIds: [],
+    customSeq: 0,
 
     // Track & transport
     trackId: "river-flows-in-you",
     timeline: null,
 
     // Live pressed keys per source
-    userPressed: {},   // midi -> { touch, qwerty, midi }
-    trackPressed: {},  // midi -> { hand, count }
+    userPressed: {},   // midi -> { touch, qwerty, midi, vel }
+    trackPressed: {},  // midi -> { hand, count, vel }
     qwertyDown: {},    // code -> midi
     lastSheetBar: -1,
-    lastSheetTrack: "",
-    beatPulseAt: 0
+    lastSheetTrack: ""
   };
 
   var dom = {};
@@ -59,6 +79,35 @@
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   }
+
+  function makeIcon(paths, size) {
+    var ns = "http://www.w3.org/2000/svg";
+    var s = size || 18;
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(s));
+    svg.setAttribute("height", String(s));
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = paths;
+    return svg;
+  }
+
+  var ICONS = {
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    expand: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    compress: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',
+    close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    muted: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'
+  };
 
   function isDark() {
     return document.documentElement.classList.contains("dark");
@@ -94,7 +143,13 @@
         }
       }
       if (!map["free-play"]) {
-        map["free-play"] = Engine.normalizeTrack({ id: "free-play", title: "Free Play Studio", category: "free", notes: [] });
+        map["free-play"] = Engine.normalizeTrack({
+          id: "free-play",
+          title: "Free Play Studio",
+          category: "free",
+          coverage: "Open keyboard",
+          notes: []
+        });
       }
       catalog = map;
       populateTrackSelect();
@@ -124,6 +179,13 @@
         seen[order[i]] = true;
       }
     }
+    for (i = 0; i < state.customTrackIds.length; i++) {
+      var cid = state.customTrackIds[i];
+      if (catalog[cid] && !seen[cid]) {
+        list.push(catalog[cid]);
+        seen[cid] = true;
+      }
+    }
     var k;
     for (k in catalog) {
       if (Object.prototype.hasOwnProperty.call(catalog, k) && !seen[k]) {
@@ -143,6 +205,26 @@
     if (dom.sustainBtn) {
       dom.sustainBtn.setAttribute("aria-pressed", active ? "true" : "false");
       dom.sustainBtn.classList.toggle("is-active", active);
+    }
+  }
+
+  function syncAudioUI() {
+    if (AudioEngine) {
+      AudioEngine.setVolume(state.volume);
+      AudioEngine.setMuted(state.muted);
+    }
+    if (dom.volumeSlider) {
+      dom.volumeSlider.value = String(Math.round(state.volume * 100));
+    }
+    if (dom.volumeVal) {
+      dom.volumeVal.textContent = state.muted ? "Muted" : Math.round(state.volume * 100) + "%";
+    }
+    if (dom.muteBtn) {
+      dom.muteBtn.setAttribute("aria-pressed", state.muted ? "true" : "false");
+      dom.muteBtn.setAttribute("aria-label", state.muted ? "Unmute piano audio" : "Mute piano audio");
+      dom.muteBtn.classList.toggle("is-active", state.muted);
+      dom.muteBtn.innerHTML = "";
+      dom.muteBtn.appendChild(makeIcon(state.muted ? ICONS.muted : ICONS.volume, 18));
     }
   }
 
@@ -174,12 +256,14 @@
         if (state.trackPressed[m] && state.trackPressed[m].count > 0) active.push(Number(m));
       }
     }
+    // Hide completely when idle so the 3D stage stays calm and unobstructed
     if (!active.length) {
+      dom.chordBadge.hidden = true;
       dom.chordBadge.innerHTML = "";
-      dom.chordBadge.appendChild(el("span", "studio-chord-idle", "Touch keys, QWERTY, or MIDI"));
       return;
     }
     var info = Engine.detectChord(active, state.preferFlats, state.tonic);
+    dom.chordBadge.hidden = false;
     dom.chordBadge.innerHTML = "";
     dom.chordBadge.appendChild(el("span", "studio-chord-name", info.chord));
     if (info.count > 1 && info.notes !== info.chord) {
@@ -204,7 +288,6 @@
     updateKeyVisual(midi);
     updateLiveChordBadge();
 
-    // Feed Wait Mode immediately when playing in Wait Mode!
     if (state.timeline && state.timeline.waitMode && state.timeline.waitPending) {
       var res = Engine.applyUserNoteToWait(state.timeline, midi);
       if (res.matched) {
@@ -251,7 +334,7 @@
         ? Engine.solfegeForMidi(m, state.tonic) + " (" + Engine.formatNoteName(m, state.preferFlats, true) + ")"
         : Engine.formatNoteName(m, state.preferFlats, true);
     });
-    dom.waitPill.textContent = "Wait Mode \u00b7 Play " + names.join(" + ");
+    dom.waitPill.textContent = "Play " + names.join(" + ");
     dom.waitPill.hidden = false;
   }
 
@@ -260,10 +343,14 @@
     if (shouldPlay) {
       if (AudioEngine) AudioEngine.unlock();
       if (state.timeline.track.totalBeats > 0 && state.timeline.beat >= state.timeline.track.totalBeats - 0.05) {
-        Engine.seekTimeline(state.timeline, state.timeline.loop.enabled ? (state.timeline.loop.startBar - 1) * state.timeline.track.beatsPerBar : 0);
+        Engine.seekTimeline(
+          state.timeline,
+          state.timeline.loop.enabled
+            ? (state.timeline.loop.startBar - 1) * state.timeline.track.beatsPerBar
+            : 0
+        );
       }
       state.timeline.playing = true;
-      // Pause YouTube player if playing so audio doesn't overlap
       if (root.PianoVideoUi && typeof root.PianoVideoUi.pause === "function") {
         root.PianoVideoUi.pause();
       }
@@ -275,8 +362,81 @@
     syncTransportUI();
   }
 
+  function toggleWaitMode() {
+    if (!state.timeline || state.timeline.track.totalBeats <= 0) return;
+    state.timeline.waitMode = !state.timeline.waitMode;
+    if (!state.timeline.waitMode) {
+      state.timeline.waitPending = null;
+      updateWaitUI([]);
+    }
+    syncTransportUI();
+  }
+
+  function showMidiError(msg) {
+    if (!dom.midiError || !dom.midiErrorText) return;
+    if (!msg) {
+      dom.midiError.hidden = true;
+      dom.midiErrorText.textContent = "";
+      return;
+    }
+    dom.midiErrorText.textContent = String(msg);
+    dom.midiError.hidden = false;
+  }
+
+  function readFileArrayBuffer(file) {
+    if (file && typeof file.arrayBuffer === "function") {
+      return file.arrayBuffer();
+    }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(new Error("Could not read file.")); };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function handleMidiFile(file) {
+    if (!file) return;
+    if (!MidiParser || typeof MidiParser.midiToTrack !== "function") {
+      showMidiError("MIDI file parser is unavailable.");
+      return;
+    }
+    var name = String(file.name || "Untitled.mid");
+    if (file.size && file.size > 8 * 1024 * 1024) {
+      showMidiError("MIDI file is too large (max 8 MB).");
+      return;
+    }
+    readFileArrayBuffer(file).then(function (buf) {
+      var rawTrack = MidiParser.midiToTrack(buf, { filename: name });
+      var norm = Engine.normalizeTrack(rawTrack);
+      if (!norm.notes || !norm.notes.length) {
+        throw new Error("No playable piano notes found in \"" + name + "\".");
+      }
+      state.customSeq += 1;
+      var baseName = name.replace(/\.(mid|midi)$/i, "").trim() || "Track " + state.customSeq;
+      var id = "custom-midi-" + state.customSeq + "-" + baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32);
+      norm.id = id;
+      norm.category = "custom";
+      norm.source = "custom-midi";
+      norm.title = "MIDI: " + baseName;
+      norm.composer = "";
+      norm.coverage = "Custom MIDI \u00b7 " + norm.totalBars + (norm.totalBars === 1 ? " bar" : " bars") + " \u00b7 " + norm.notes.length.toLocaleString() + " notes";
+
+      if (!catalog) catalog = {};
+      catalog[id] = norm;
+      state.customTrackIds.push(id);
+      showMidiError("");
+      populateTrackSelect();
+      applyTrack(id, false);
+      setSettingsOpen(false);
+    }).catch(function (err) {
+      var msg = (err && err.message) ? err.message : "Could not parse MIDI file.";
+      showMidiError("Could not load \"" + name + "\": " + msg);
+    });
+  }
+
   function applyTrack(trackId, autoPlay) {
-    var track = (catalog && catalog[trackId]) || (catalog && catalog["river-flows-in-you"]) || Engine.normalizeTrack({ id: "free-play", title: "Free Play Studio", notes: [] });
+    var track = (catalog && catalog[trackId]) || (catalog && catalog["river-flows-in-you"]) || Engine.normalizeTrack({ id: "free-play", title: "Free Play Studio", category: "free", notes: [] });
     state.trackId = track.id;
     clearTrackPressed();
 
@@ -292,7 +452,6 @@
       waitMode: prevWait
     });
 
-    // Adopt track tonic & flat preference for accurate A-G and Movable Do-Si labels
     state.tonic = track.key || "C";
     state.preferFlats = !!track.preferFlats;
     if (dom.tonicSelect) dom.tonicSelect.value = state.tonic;
@@ -302,13 +461,14 @@
       dom.trackSelect.value = track.id;
     }
 
-    // Position the preview subtly at beat 0 so falling notes are immediately visible in the 3D highway!
     Engine.seekTimeline(state.timeline, 0);
     if (autoPlay) setPlaying(true);
 
     updateWaitUI([]);
+    syncCoverageUI();
     syncSectionsUI();
     syncLoopUI();
+    syncPieceLinksUI();
     syncTransportUI();
     renderSheetStrip(true);
     pushFallingNotesToRenderer();
@@ -349,9 +509,121 @@
   }
 
   // =========================================================================
+  // Settings Drawer & Full-Screen Controllers
+  // =========================================================================
+  function setSettingsOpen(open) {
+    var next = !!open;
+    if (state.settingsOpen === next) return;
+    state.settingsOpen = next;
+    if (dom.settingsBackdrop) dom.settingsBackdrop.hidden = !next;
+    if (dom.settingsDrawer) {
+      dom.settingsDrawer.hidden = !next;
+      dom.settingsDrawer.setAttribute("aria-hidden", next ? "false" : "true");
+    }
+    if (dom.settingsBtn) {
+      dom.settingsBtn.setAttribute("aria-expanded", next ? "true" : "false");
+      dom.settingsBtn.classList.toggle("is-active", next);
+    }
+    document.documentElement.classList.toggle("studio-drawer-open", next);
+    if (next && dom.settingsCloseBtn) {
+      try { dom.settingsCloseBtn.focus({ preventScroll: true }); } catch (e) {}
+    } else if (!next && dom.settingsBtn && state.mounted) {
+      try { dom.settingsBtn.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  function scheduleStageResize() {
+    if (!state.renderer || !state.mounted) return;
+    root.requestAnimationFrame(function () {
+      if (state.renderer && state.mounted) {
+        state.renderer.resize();
+        pushFallingNotesToRenderer();
+        state.renderer.render(0.016);
+      }
+    });
+    setTimeout(function () {
+      if (state.renderer && state.mounted) {
+        state.renderer.resize();
+        pushFallingNotesToRenderer();
+        state.renderer.render(0.016);
+      }
+    }, 120);
+  }
+
+  function getNativeFullscreenEl() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function enterFullscreen() {
+    if (!dom.stageWrap || state.fullscreen) return;
+    setSettingsOpen(false);
+    state.fullscreen = true;
+    dom.stageWrap.classList.add("is-fullscreen");
+    document.documentElement.classList.add("studio-fs-active");
+    if (dom.fsPill) dom.fsPill.hidden = false;
+    if (dom.fullscreenBtn) {
+      dom.fullscreenBtn.setAttribute("aria-pressed", "true");
+    }
+
+    // Attempt native browser Fullscreen API; fixed-position viewport overlay works seamlessly as fallback on iOS/Android
+    var req = dom.stageWrap.requestFullscreen || dom.stageWrap.webkitRequestFullscreen;
+    if (typeof req === "function") {
+      try {
+        var res = req.call(dom.stageWrap);
+        if (res && typeof res.then === "function") {
+          res.then(function () {
+            state.nativeFullscreen = true;
+            scheduleStageResize();
+          }).catch(function () {
+            state.nativeFullscreen = false;
+          });
+        }
+      } catch (e) {
+        state.nativeFullscreen = false;
+      }
+    }
+
+    syncTransportUI();
+    scheduleStageResize();
+  }
+
+  function exitFullscreen() {
+    if (!state.fullscreen) return;
+    state.fullscreen = false;
+    var wasNative = state.nativeFullscreen || (getNativeFullscreenEl() === dom.stageWrap);
+    state.nativeFullscreen = false;
+
+    if (dom.stageWrap) dom.stageWrap.classList.remove("is-fullscreen");
+    document.documentElement.classList.remove("studio-fs-active");
+    if (dom.fsPill) dom.fsPill.hidden = true;
+    if (dom.fullscreenBtn) {
+      dom.fullscreenBtn.setAttribute("aria-pressed", "false");
+    }
+
+    if (wasNative && getNativeFullscreenEl()) {
+      var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exitFn === "function") {
+        try {
+          var res = exitFn.call(document);
+          if (res && typeof res.catch === "function") {
+            res.catch(function () {});
+          }
+        } catch (e) {}
+      }
+    }
+
+    syncTransportUI();
+    scheduleStageResize();
+  }
+
+  function toggleFullscreen() {
+    if (state.fullscreen) exitFullscreen();
+    else enterFullscreen();
+  }
+
+  // =========================================================================
   // Synced Current-Bar Sheet Strip (SVG Grand Staff + Optional GitHub Score PNG)
   // =========================================================================
-  // Map MIDI pitch to treble/bass staff diatonic step (C4 = 28)
   var DIATONIC_PC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
   var SHARP_PC = { 1: true, 3: true, 6: true, 8: true, 10: true };
   var FLAT_DIATONIC_PC = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];
@@ -378,12 +650,10 @@
     var usableW = W - leftPad - rightPad;
     var barW = nextBar ? usableW / 2 : usableW;
 
-    // Treble staff lines (E4=30, G4=32, B4=34, D5=36, F5=38) -> y = 40 down to 16 (step = 3px)
-    // Bass staff lines (G2=18, B2=20, D3=22, F3=24, A3=26) -> y = 90 down to 66 (step = 3px)
     var stepPx = 3.0;
-    var trebleBaseStep = 30; // E4
+    var trebleBaseStep = 30;
     var trebleBaseY = 40;
-    var bassBaseStep = 18; // G2
+    var bassBaseStep = 18;
     var bassBaseY = 90;
 
     function addLine(x1, y1, x2, y2, cls) {
@@ -402,7 +672,6 @@
       addLine(leftPad - 6, bassBaseY - i * 6, W - rightPad, bassBaseY - i * 6, "staff-line");
     }
 
-    // Clef labels (clean typographic G / F marks)
     var gClef = document.createElementNS(ns, "text");
     gClef.setAttribute("x", 10);
     gClef.setAttribute("y", 35);
@@ -417,11 +686,8 @@
     fClef.textContent = "LH";
     svg.appendChild(fClef);
 
-    // Barlines & bar numbers
     addLine(leftPad, 16, leftPad, 90, "staff-barline");
-    if (nextBar) {
-      addLine(leftPad + barW, 16, leftPad + barW, 90, "staff-barline");
-    }
+    if (nextBar) addLine(leftPad + barW, 16, leftPad + barW, 90, "staff-barline");
     addLine(W - rightPad, 16, W - rightPad, 90, "staff-barline");
 
     function renderBarNotes(bNum, xStart, widthPx) {
@@ -432,7 +698,6 @@
       lbl.textContent = "Bar " + bNum;
       svg.appendChild(lbl);
 
-      // Subtle beat ticks
       var bt;
       for (bt = 1; bt < bpb; bt++) {
         var bx = xStart + (bt / bpb) * widthPx;
@@ -453,12 +718,8 @@
           : bassBaseY - (st - bassBaseStep) * stepPx;
         ny = Math.max(8, Math.min(H - 6, ny));
 
-        // Ledger line for Middle C (step 28)
-        if (st === 28) {
-          addLine(nx - 6, ny, nx + 6, ny, "staff-ledger");
-        }
+        if (st === 28) addLine(nx - 6, ny, nx + 6, ny, "staff-ledger");
 
-        // Accidental glyph
         var pc = ((n.midi % 12) + 12) % 12;
         if (SHARP_PC[pc]) {
           var acc = document.createElementNS(ns, "text");
@@ -469,7 +730,6 @@
           svg.appendChild(acc);
         }
 
-        // Notehead ellipse
         var head = document.createElementNS(ns, "ellipse");
         head.setAttribute("cx", nx);
         head.setAttribute("cy", ny);
@@ -481,11 +741,8 @@
     }
 
     renderBarNotes(barNum, leftPad, barW);
-    if (nextBar) {
-      renderBarNotes(nextBar, leftPad + barW, barW);
-    }
+    if (nextBar) renderBarNotes(nextBar, leftPad + barW, barW);
 
-    // Smooth moving playhead cursor inside the active bar
     var playX = leftPad + 8 + Math.max(0, Math.min(1, beatFracInBar)) * (barW - 16);
     var cursor = document.createElementNS(ns, "line");
     cursor.setAttribute("id", "studio-staff-cursor");
@@ -505,7 +762,7 @@
     for (i = 0; i < piece.lines.length; i++) {
       var ln = piece.lines[i];
       if (!ln || !ln.bars) continue;
-      var m = String(ln.bars).match(/(\d+)\s*[-–]\s*(\d+)/);
+      var m = String(ln.bars).match(/(\d+)\s*[-\u2013]\s*(\d+)/);
       if (m) {
         var a = Number(m[1]);
         var b = Number(m[2]);
@@ -519,7 +776,7 @@
   function renderSheetStrip(forceRebuild) {
     if (!dom.sheetStrip || !state.timeline) return;
     var track = state.timeline.track;
-    if (!track.totalBars) {
+    if (!state.showLiveStaff || !track.totalBars) {
       dom.sheetStrip.hidden = true;
       return;
     }
@@ -529,35 +786,32 @@
     var barNum = Math.min(track.totalBars, bb.bar);
     var beatFracInBar = (state.timeline.beat - (barNum - 1) * track.beatsPerBar) / track.beatsPerBar;
 
-    // Update meta header text
     if (dom.sheetLabel) {
       var lineInfo = findLineForBar(state.piece, barNum);
       var prefix = lineInfo ? "Line " + lineInfo.line.n + " (Bars " + lineInfo.line.bars + ") \u00b7 " : "";
       dom.sheetLabel.textContent = prefix + "Bar " + barNum + " of " + track.totalBars + " \u00b7 Beat " + bb.beatInBar;
     }
 
-    // Rebuild SVG only when bar or track changes; otherwise just slide cursor smoothly at 60fps
     if (forceRebuild || state.lastSheetBar !== barNum || state.lastSheetTrack !== track.id) {
       state.lastSheetBar = barNum;
       state.lastSheetTrack = track.id;
       if (dom.sheetBody) {
         dom.sheetBody.innerHTML = "";
-        // If synced score PNG is available for this piece/line, render it with moving bar highlight
-        var lineInfo = findLineForBar(state.piece, barNum);
-        var imgUrl = (lineInfo && typeof state.getLineImageUrl === "function")
-          ? state.getLineImageUrl(lineInfo.line.image)
+        var lineInfo2 = findLineForBar(state.piece, barNum);
+        var imgUrl = (lineInfo2 && typeof state.getLineImageUrl === "function")
+          ? state.getLineImageUrl(lineInfo2.line.image)
           : "";
         var layoutPiece = scoreLayout && state.piece ? scoreLayout[state.piece.id] : null;
-        var layoutLine = layoutPiece && lineInfo && layoutPiece.lines ? layoutPiece.lines[lineInfo.index] : null;
+        var layoutLine = layoutPiece && lineInfo2 && layoutPiece.lines ? layoutPiece.lines[lineInfo2.index] : null;
 
         if (imgUrl && layoutLine && Array.isArray(layoutLine.barlines)) {
           var wrap = el("div", "studio-score-img-wrap");
           var img = document.createElement("img");
           img.className = "studio-score-img";
           img.src = imgUrl;
-          img.alt = "Line " + lineInfo.line.n + " bars " + lineInfo.line.bars;
+          img.alt = "Line " + lineInfo2.line.n + " bars " + lineInfo2.line.bars;
           wrap.appendChild(img);
-          var barIdxInLine = barNum - lineInfo.startBar;
+          var barIdxInLine = barNum - lineInfo2.startBar;
           var x0 = layoutLine.barlines[barIdxInLine];
           var x1 = layoutLine.barlines[barIdxInLine + 1];
           if (typeof x0 === "number" && typeof x1 === "number") {
@@ -594,6 +848,8 @@
     dom.trackSelect.innerHTML = "";
     var piecesGroup = document.createElement("optgroup");
     piecesGroup.label = "Pieces";
+    var customGroup = document.createElement("optgroup");
+    customGroup.label = "Custom MIDI";
     var drillsGroup = document.createElement("optgroup");
     drillsGroup.label = "Drills & Free Play";
 
@@ -605,21 +861,61 @@
       opt.value = t.id;
       opt.textContent = t.composer ? t.title + " \u2014 " + t.composer : t.title;
       if (t.category === "piece") piecesGroup.appendChild(opt);
+      else if (t.category === "custom") customGroup.appendChild(opt);
       else drillsGroup.appendChild(opt);
     }
     dom.trackSelect.appendChild(piecesGroup);
+    if (customGroup.children.length) dom.trackSelect.appendChild(customGroup);
     dom.trackSelect.appendChild(drillsGroup);
     dom.trackSelect.value = state.trackId;
   }
 
+  function syncCoverageUI() {
+    if (!dom.coverageChip || !state.timeline) return;
+    var track = state.timeline.track;
+    var cov = track.coverage || (track.totalBars ? ("Bars 1\u2013" + track.totalBars) : "Free Play");
+    var metaParts = [cov];
+    if (track.bpm) metaParts.push(Math.round(track.bpm) + " BPM");
+    if (track.key) metaParts.push("Key " + track.key);
+    dom.coverageChip.textContent = metaParts.join(" \u00b7 ");
+  }
+
+  function syncPieceLinksUI() {
+    if (!dom.pieceLinks) return;
+    var hasPieceMatch = typeof state.hasPiece === "function"
+      ? state.hasPiece(state.trackId)
+      : !!REPERTOIRE_IDS[state.trackId];
+    var isHomeRepertoire = state.context === "home" && hasPieceMatch && typeof state.onOpenPieceTab === "function";
+    dom.pieceLinks.hidden = !isHomeRepertoire;
+  }
+
+  function syncSettingsIndicator() {
+    if (!dom.settingsDot || !state.timeline) return;
+    var tl = state.timeline;
+    var customized = !!(
+      tl.loop.enabled ||
+      tl.metronome ||
+      tl.handFilter !== "both" ||
+      Math.abs(tl.speed - 1) > 0.01 ||
+      state.showLiveStaff ||
+      state.midiConnected ||
+      state.muted
+    );
+    dom.settingsDot.hidden = !customized;
+  }
+
   function syncCameraUI() {
-    if (!dom.camBtns) return;
-    var i;
-    for (i = 0; i < dom.camBtns.length; i++) {
-      var b = dom.camBtns[i];
-      var active = b.getAttribute("data-cam") === state.cameraMode;
-      b.setAttribute("aria-pressed", active ? "true" : "false");
-      b.classList.toggle("is-active", active);
+    if (dom.camBtns) {
+      var i;
+      for (i = 0; i < dom.camBtns.length; i++) {
+        var b = dom.camBtns[i];
+        var active = b.getAttribute("data-cam") === state.cameraMode;
+        b.setAttribute("aria-pressed", active ? "true" : "false");
+        b.classList.toggle("is-active", active);
+      }
+    }
+    if (dom.freeCamHint) {
+      dom.freeCamHint.hidden = state.cameraMode !== "side";
     }
   }
 
@@ -654,15 +950,23 @@
     }
   }
 
+  function syncStaffToggleUI() {
+    if (!dom.staffToggleBtn) return;
+    dom.staffToggleBtn.setAttribute("aria-pressed", state.showLiveStaff ? "true" : "false");
+    dom.staffToggleBtn.classList.toggle("is-active", state.showLiveStaff);
+    dom.staffToggleBtn.textContent = state.showLiveStaff ? "Live Grand Staff: On" : "Live Grand Staff: Off";
+    syncSettingsIndicator();
+  }
+
   function syncSectionsUI() {
-    if (!dom.sectionsRow || !state.timeline) return;
+    if (!dom.sectionsWrap || !dom.sectionsRow || !state.timeline) return;
     dom.sectionsRow.innerHTML = "";
     var secs = state.timeline.track.sections || [];
     if (!secs.length) {
-      dom.sectionsRow.hidden = true;
+      dom.sectionsWrap.hidden = true;
       return;
     }
-    dom.sectionsRow.hidden = false;
+    dom.sectionsWrap.hidden = false;
     var i;
     for (i = 0; i < secs.length; i++) {
       (function (sec) {
@@ -701,6 +1005,15 @@
     }
     if (dom.loopStartVal) dom.loopStartVal.textContent = "Bar " + loop.startBar;
     if (dom.loopEndVal) dom.loopEndVal.textContent = "Bar " + loop.endBar;
+    syncSettingsIndicator();
+  }
+
+  function renderPlayButtonContent(btn, isPlaying) {
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", isPlaying ? "true" : "false");
+    btn.innerHTML = "";
+    btn.appendChild(makeIcon(isPlaying ? ICONS.pause : ICONS.play, 16));
+    btn.appendChild(el("span", "", isPlaying ? "Pause" : "Play"));
   }
 
   function syncTransportUI() {
@@ -709,10 +1022,9 @@
     var track = tl.track;
     var hasNotes = track.totalBeats > 0;
 
-    if (dom.playBtn) {
-      dom.playBtn.textContent = tl.playing ? "Pause" : "Play";
-      dom.playBtn.setAttribute("aria-pressed", tl.playing ? "true" : "false");
-    }
+    renderPlayButtonContent(dom.playBtn, tl.playing);
+    renderPlayButtonContent(dom.fsPlayBtn, tl.playing);
+
     if (dom.scrubber) {
       dom.scrubber.max = String(Math.max(1, track.totalBeats));
       dom.scrubber.value = String(Math.min(track.totalBeats, tl.beat));
@@ -720,40 +1032,21 @@
     }
 
     var bb = Engine.barBeatAt(tl.beat, track.beatsPerBar);
-    var curSec = Engine.beatToSeconds(tl.beat, track.bpm * tl.speed);
-    var totSec = Engine.beatToSeconds(track.totalBeats, track.bpm * tl.speed);
+    var liveBpm = typeof Engine.bpmAtBeat === "function" ? Engine.bpmAtBeat(track, tl.beat) : track.bpm;
+    var effBpm = Math.round(liveBpm * tl.speed);
+    var curSec = Engine.beatToSeconds(tl.beat, track.bpm, track.tempoMap, tl.speed);
+    var totSec = Engine.beatToSeconds(track.totalBeats, track.bpm, track.tempoMap, tl.speed);
+
     if (dom.timeReadout) {
-      dom.timeReadout.textContent = hasNotes
-        ? "Bar " + Math.min(track.totalBars, bb.bar) + "/" + track.totalBars + " \u00b7 " + formatClock(curSec) + " / " + formatClock(totSec)
-        : "Free Play \u00b7 " + Math.round(track.bpm * tl.speed) + " BPM";
-    }
-
-    if (dom.hudBarBadge) {
-      dom.hudBarBadge.textContent = hasNotes
-        ? "Bar " + Math.min(track.totalBars, bb.bar) + "/" + track.totalBars
-        : "Free Play";
-    }
-
-    // Update visual beat pulse dots in HUD
-    if (dom.beatDots) {
-      var bpb = track.beatsPerBar || 4;
-      while (dom.beatDots.children.length !== bpb) {
-        dom.beatDots.innerHTML = "";
-        var d;
-        for (d = 1; d <= bpb; d++) {
-          dom.beatDots.appendChild(el("span", "studio-beat-dot"));
-        }
-      }
-      var idx;
-      for (idx = 0; idx < dom.beatDots.children.length; idx++) {
-        var active = tl.playing && (idx + 1) === bb.beatInBar;
-        var downbeat = active && idx === 0;
-        dom.beatDots.children[idx].classList.toggle("is-active", active);
-        dom.beatDots.children[idx].classList.toggle("is-downbeat", downbeat);
+      if (!hasNotes) {
+        dom.timeReadout.textContent = "Free Play";
+      } else {
+        var barTxt = "Bar " + Math.min(track.totalBars, bb.bar) + "/" + track.totalBars;
+        var loopTxt = tl.loop.enabled ? " \u00b7 Loop " + tl.loop.startBar + "\u2013" + tl.loop.endBar : "";
+        dom.timeReadout.textContent = barTxt + " \u00b7 " + formatClock(curSec) + " / " + formatClock(totSec) + loopTxt;
       }
     }
 
-    // Speed pills
     if (dom.speedBtns) {
       var i;
       for (i = 0; i < dom.speedBtns.length; i++) {
@@ -765,7 +1058,6 @@
       }
     }
 
-    // Hand pills
     if (dom.handBtns) {
       var h;
       for (h = 0; h < dom.handBtns.length; h++) {
@@ -781,75 +1073,268 @@
       dom.waitBtn.classList.toggle("is-active", tl.waitMode);
       dom.waitBtn.disabled = !hasNotes;
     }
+    if (dom.fsWaitBtn) {
+      dom.fsWaitBtn.setAttribute("aria-pressed", tl.waitMode ? "true" : "false");
+      dom.fsWaitBtn.classList.toggle("is-active", tl.waitMode);
+      dom.fsWaitBtn.disabled = !hasNotes;
+    }
 
     if (dom.metroBtn) {
-      var effBpm = Math.round(track.bpm * tl.speed);
       dom.metroBtn.setAttribute("aria-pressed", tl.metronome ? "true" : "false");
       dom.metroBtn.classList.toggle("is-active", tl.metronome);
-      dom.metroBtn.textContent = "Metro \u00b7 " + effBpm;
+      dom.metroBtn.textContent = "Metronome \u00b7 " + effBpm + " BPM";
     }
+
+    syncSettingsIndicator();
   }
 
   // =========================================================================
-  // Build Studio DOM Once
+  // Build Settings Drawer (Mounted Once on document.body)
   // =========================================================================
-  function buildDom() {
-    if (dom.root) return dom.root;
+  function buildSettingsDrawer() {
+    if (dom.settingsDrawer) return;
 
-    var shell = el("section", "ui-card studio-shell");
-    shell.setAttribute("aria-label", "3D Studio Piano");
-
-    // 1. Top Studio Header Bar: Track Picker + Camera POV + MIDI Chip
-    var header = el("div", "studio-header");
-    var leftGroup = el("div", "studio-header-left");
-    var trackSelect = document.createElement("select");
-    trackSelect.id = "studio-track-select";
-    trackSelect.className = "studio-track-select";
-    trackSelect.setAttribute("aria-label", "Select piece or drill");
-    trackSelect.addEventListener("change", function () {
-      applyTrack(trackSelect.value, false);
+    var backdrop = el("div", "studio-drawer-backdrop");
+    backdrop.id = "studio-settings-backdrop";
+    backdrop.hidden = true;
+    backdrop.addEventListener("click", function () {
+      setSettingsOpen(false);
     });
-    leftGroup.appendChild(trackSelect);
-    dom.trackSelect = trackSelect;
-    header.appendChild(leftGroup);
+    dom.settingsBackdrop = backdrop;
 
-    var rightGroup = el("div", "studio-header-right");
+    var drawer = el("div", "studio-drawer");
+    drawer.id = "studio-settings-drawer";
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-label", "Studio settings");
+    drawer.setAttribute("aria-hidden", "true");
+    drawer.hidden = true;
 
-    // MIDI Status / Connect Chip (hidden if Web MIDI unsupported)
-    if (MidiEngine && MidiEngine.isSupported()) {
-      var midiBtn = el("button", "ui-chip studio-midi-chip", "Connect MIDI");
-      midiBtn.id = "studio-midi-btn";
-      midiBtn.type = "button";
-      midiBtn.addEventListener("click", function () {
-        MidiEngine.connect();
-      });
-      rightGroup.appendChild(midiBtn);
-      dom.midiBtn = midiBtn;
+    // Grab handle (visible on mobile bottom-sheet)
+    drawer.appendChild(el("div", "studio-drawer-handle"));
 
-      var midiSoundBtn = el("button", "ui-chip studio-midi-sound", "Synth On");
-      midiSoundBtn.type = "button";
-      midiSoundBtn.hidden = true;
-      midiSoundBtn.setAttribute("aria-pressed", "true");
-      midiSoundBtn.addEventListener("click", function () {
-        state.midiLocalAudio = !state.midiLocalAudio;
-        midiSoundBtn.textContent = state.midiLocalAudio ? "Synth On" : "Synth Muted";
-        midiSoundBtn.setAttribute("aria-pressed", state.midiLocalAudio ? "true" : "false");
-      });
-      rightGroup.appendChild(midiSoundBtn);
-      dom.midiSoundBtn = midiSoundBtn;
+    // Drawer header
+    var head = el("div", "studio-drawer-head");
+    var titleWrap = el("div", "studio-drawer-title-wrap");
+    titleWrap.appendChild(el("h3", "studio-drawer-title", "Studio Settings"));
+    var covChip = el("p", "studio-coverage-chip tabular", "Bars 1\u201357 \u00b7 Note-for-note");
+    covChip.id = "studio-coverage-chip";
+    dom.coverageChip = covChip;
+    titleWrap.appendChild(covChip);
+    head.appendChild(titleWrap);
+
+    var closeBtn = el("button", "studio-icon-btn studio-drawer-close");
+    closeBtn.id = "studio-settings-close";
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Close settings");
+    closeBtn.appendChild(makeIcon(ICONS.close, 18));
+    closeBtn.addEventListener("click", function () {
+      setSettingsOpen(false);
+    });
+    dom.settingsCloseBtn = closeBtn;
+    head.appendChild(closeBtn);
+    drawer.appendChild(head);
+
+    var body = el("div", "studio-drawer-body");
+
+    function addSection(title) {
+      var sec = el("div", "studio-setting-group");
+      sec.appendChild(el("h4", "studio-setting-heading", title));
+      body.appendChild(sec);
+      return sec;
     }
 
-    // Camera POV segmented pills
-    var camGroup = el("div", "studio-seg-group");
+    function addRow(parent, labelText) {
+      var row = el("div", "studio-setting-row");
+      if (labelText) row.appendChild(el("span", "studio-setting-label", labelText));
+      parent.appendChild(row);
+      return row;
+    }
+
+    // ---- Section 1: Practice & Playback ----
+    var secPlay = addSection("Practice & Playback");
+
+    // Speed 0.5x - 1.5x
+    var speedRow = addRow(secPlay, "Speed");
+    var speedGroup = el("div", "studio-seg-group studio-seg-full");
+    speedGroup.setAttribute("role", "group");
+    speedGroup.setAttribute("aria-label", "Playback speed");
+    dom.speedBtns = [];
+    var spds = [
+      { v: 0.5, label: "0.5\u00d7" },
+      { v: 0.75, label: "0.75\u00d7" },
+      { v: 1, label: "1\u00d7" },
+      { v: 1.25, label: "1.25\u00d7" },
+      { v: 1.5, label: "1.5\u00d7" }
+    ];
+    var i;
+    for (i = 0; i < spds.length; i++) {
+      (function (sp) {
+        var b = el("button", "studio-seg-btn tabular", sp.label);
+        b.type = "button";
+        b.setAttribute("data-speed", String(sp.v));
+        b.addEventListener("click", function () {
+          if (!state.timeline) return;
+          state.timeline.speed = sp.v;
+          syncTransportUI();
+        });
+        speedGroup.appendChild(b);
+        dom.speedBtns.push(b);
+      })(spds[i]);
+    }
+    speedRow.appendChild(speedGroup);
+
+    // Hand filter: Both / RH / LH
+    var handRow = addRow(secPlay, "Hands");
+    var handGroup = el("div", "studio-seg-group studio-seg-full");
+    handGroup.setAttribute("role", "group");
+    handGroup.setAttribute("aria-label", "Hand filter");
+    dom.handBtns = [];
+    var hands = [
+      { id: "both", label: "Both" },
+      { id: "right", label: "RH" },
+      { id: "left", label: "LH" }
+    ];
+    for (i = 0; i < hands.length; i++) {
+      (function (hd) {
+        var b = el("button", "studio-seg-btn", hd.label);
+        b.type = "button";
+        b.setAttribute("data-hand", hd.id);
+        b.addEventListener("click", function () {
+          if (!state.timeline) return;
+          clearTrackPressed();
+          state.timeline.handFilter = hd.id;
+          state.timeline.waitPending = null;
+          updateWaitUI([]);
+          syncTransportUI();
+          pushFallingNotesToRenderer();
+        });
+        handGroup.appendChild(b);
+        dom.handBtns.push(b);
+      })(hands[i]);
+    }
+    handRow.appendChild(handGroup);
+
+    // Metronome + Restart
+    var metroRow = addRow(secPlay, "Timing");
+    var metroActions = el("div", "studio-inline-actions");
+    var metroBtn = el("button", "ui-chip studio-toggle-chip tabular", "Metronome \u00b7 66 BPM");
+    metroBtn.id = "studio-metro-btn";
+    metroBtn.type = "button";
+    metroBtn.setAttribute("aria-pressed", "false");
+    metroBtn.addEventListener("click", function () {
+      if (!state.timeline) return;
+      if (AudioEngine) AudioEngine.unlock();
+      state.timeline.metronome = !state.timeline.metronome;
+      syncTransportUI();
+    });
+    dom.metroBtn = metroBtn;
+    metroActions.appendChild(metroBtn);
+
+    var restartBtn = el("button", "ui-chip studio-toggle-chip", "\u21ba Restart");
+    restartBtn.id = "studio-restart-btn";
+    restartBtn.type = "button";
+    restartBtn.setAttribute("aria-label", "Restart track from beginning");
+    restartBtn.addEventListener("click", function () {
+      if (!state.timeline) return;
+      clearTrackPressed();
+      var startBeat = state.timeline.loop.enabled
+        ? (state.timeline.loop.startBar - 1) * state.timeline.track.beatsPerBar
+        : 0;
+      Engine.seekTimeline(state.timeline, startBeat);
+      updateWaitUI([]);
+      syncTransportUI();
+      renderSheetStrip(true);
+      pushFallingNotesToRenderer();
+    });
+    dom.restartBtn = restartBtn;
+    metroActions.appendChild(restartBtn);
+    metroRow.appendChild(metroActions);
+
+    // A-B Bar Loop + steppers
+    var loopRow = addRow(secPlay, "A\u2013B Loop");
+    var loopWrap = el("div", "studio-loop-stack");
+    var loopBtn = el("button", "ui-chip studio-toggle-chip tabular", "A\u2013B Loop");
+    loopBtn.id = "studio-loop-btn";
+    loopBtn.type = "button";
+    loopBtn.setAttribute("aria-pressed", "false");
+    loopBtn.addEventListener("click", function () {
+      if (!state.timeline) return;
+      var curBar = Engine.barBeatAt(state.timeline.beat, state.timeline.track.beatsPerBar).bar;
+      var nextEnabled = !state.timeline.loop.enabled;
+      var maxB = Math.max(1, state.timeline.track.totalBars || 1);
+      var startB = nextEnabled ? Math.min(curBar, maxB) : state.timeline.loop.startBar;
+      var endB = nextEnabled ? Math.min(startB + 3, maxB) : state.timeline.loop.endBar;
+      Engine.setLoopRange(state.timeline, nextEnabled, startB, endB);
+      syncLoopUI();
+      syncTransportUI();
+    });
+    dom.loopBtn = loopBtn;
+    loopWrap.appendChild(loopBtn);
+
+    var loopControls = el("div", "studio-loop-steppers");
+    loopControls.id = "studio-loop-controls";
+    loopControls.hidden = true;
+    function makeStepper(prefix, onDelta) {
+      var wrap = el("div", "studio-stepper");
+      var minus = el("button", "studio-step-btn", "\u2212");
+      minus.type = "button";
+      minus.setAttribute("aria-label", prefix + " minus one bar");
+      minus.addEventListener("click", function () { onDelta(-1); });
+      var val = el("span", "studio-step-val tabular", "Bar 1");
+      var plus = el("button", "studio-step-btn", "+");
+      plus.type = "button";
+      plus.setAttribute("aria-label", prefix + " plus one bar");
+      plus.addEventListener("click", function () { onDelta(1); });
+      wrap.appendChild(minus);
+      wrap.appendChild(val);
+      wrap.appendChild(plus);
+      return { wrap: wrap, val: val };
+    }
+    var stA = makeStepper("Loop start", function (d) {
+      if (!state.timeline) return;
+      Engine.setLoopRange(state.timeline, true, state.timeline.loop.startBar + d, state.timeline.loop.endBar);
+      syncLoopUI();
+      syncTransportUI();
+    });
+    var stB = makeStepper("Loop end", function (d) {
+      if (!state.timeline) return;
+      Engine.setLoopRange(state.timeline, true, state.timeline.loop.startBar, state.timeline.loop.endBar + d);
+      syncLoopUI();
+      syncTransportUI();
+    });
+    dom.loopStartVal = stA.val;
+    dom.loopEndVal = stB.val;
+    loopControls.appendChild(el("span", "studio-loop-tag", "A"));
+    loopControls.appendChild(stA.wrap);
+    loopControls.appendChild(el("span", "studio-loop-tag", "B"));
+    loopControls.appendChild(stB.wrap);
+    dom.loopControls = loopControls;
+    loopWrap.appendChild(loopControls);
+    loopRow.appendChild(loopWrap);
+
+    // Quick section jump chips
+    var secJumpRow = addRow(secPlay, "Sections");
+    secJumpRow.hidden = true;
+    var sectionsRow = el("div", "studio-sections-row");
+    secJumpRow.appendChild(sectionsRow);
+    dom.sectionsWrap = secJumpRow;
+    dom.sectionsRow = sectionsRow;
+
+    // ---- Section 2: View & Keyboard ----
+    var secView = addSection("View & Keyboard");
+
+    // Camera POV: Close-up / Overhead / Free
+    var camRow = addRow(secView, "Camera POV");
+    var camGroup = el("div", "studio-seg-group studio-seg-full");
     camGroup.setAttribute("role", "group");
     camGroup.setAttribute("aria-label", "Camera POV");
     var cams = [
-      { id: "player", label: "Player" },
+      { id: "player", label: "Close-up" },
       { id: "overhead", label: "Overhead" },
-      { id: "side", label: "Side" }
+      { id: "side", label: "Free" }
     ];
     dom.camBtns = [];
-    var i;
     for (i = 0; i < cams.length; i++) {
       (function (c) {
         var b = el("button", "studio-seg-btn", c.label);
@@ -860,105 +1345,22 @@
         dom.camBtns.push(b);
       })(cams[i]);
     }
-    rightGroup.appendChild(camGroup);
-    header.appendChild(rightGroup);
-    shell.appendChild(header);
+    camRow.appendChild(camGroup);
+    var freeCamHint = el("p", "studio-setting-hint muted", "Drag above the keys to orbit freely.");
+    freeCamHint.hidden = true;
+    dom.freeCamHint = freeCamHint;
+    camRow.appendChild(freeCamHint);
 
-    // 2. 3D Piano Stage Container + HUD Badges
-    var stageWrap = el("div", "studio-stage-wrap");
-    var stage = el("div", "studio-stage");
-    stage.id = "studio-stage";
-    stageWrap.appendChild(stage);
-    dom.stage = stage;
-
-    // Top HUD overlay row inside stage (pointer-events: none)
-    var hudTop = el("div", "studio-hud-top");
-    var hudLeft = el("div", "studio-hud-left");
-    var hudBar = el("span", "studio-hud-pill tabular", "Bar 1/12");
-    dom.hudBarBadge = hudBar;
-    var beatDots = el("span", "studio-beat-dots");
-    beatDots.setAttribute("aria-hidden", "true");
-    dom.beatDots = beatDots;
-    var legend = el("span", "studio-hand-legend");
-    legend.innerHTML = '<span class="hand-dot is-rh"></span>RH <span class="hand-dot is-lh"></span>LH';
-    hudLeft.appendChild(hudBar);
-    hudLeft.appendChild(beatDots);
-    hudLeft.appendChild(legend);
-    hudTop.appendChild(hudLeft);
-
-    var chordBadge = el("div", "studio-chord-badge");
-    chordBadge.id = "studio-chord-badge";
-    chordBadge.setAttribute("aria-live", "polite");
-    dom.chordBadge = chordBadge;
-    hudTop.appendChild(chordBadge);
-    stageWrap.appendChild(hudTop);
-
-    var waitPill = el("div", "studio-wait-pill");
-    waitPill.id = "studio-wait-pill";
-    waitPill.hidden = true;
-    dom.waitPill = waitPill;
-    stageWrap.appendChild(waitPill);
-
-    shell.appendChild(stageWrap);
-
-    // 3. Keyboard Utility Strip (Octave Shift, Range, Key Labels + Tonic, Sustain)
-    var keyBar = el("div", "studio-keybar");
-
-    // Octave shift & range
-    var octCluster = el("div", "studio-cluster");
-    var octDown = el("button", "ui-chip studio-icon-chip", "\u2039");
-    octDown.id = "studio-oct-down";
-    octDown.type = "button";
-    octDown.setAttribute("aria-label", "Shift keyboard down one octave");
-    octDown.addEventListener("click", function () { shiftWindow(-1); });
-    dom.octDownBtn = octDown;
-
-    var rangeLabel = el("span", "studio-range-label tabular", "C2\u2013C6");
-    dom.rangeLabel = rangeLabel;
-
-    var octUp = el("button", "ui-chip studio-icon-chip", "\u203a");
-    octUp.id = "studio-oct-up";
-    octUp.type = "button";
-    octUp.setAttribute("aria-label", "Shift keyboard up one octave");
-    octUp.addEventListener("click", function () { shiftWindow(1); });
-    dom.octUpBtn = octUp;
-
-    octCluster.appendChild(octDown);
-    octCluster.appendChild(rangeLabel);
-    octCluster.appendChild(octUp);
-
-    var rangeGroup = el("div", "studio-seg-group");
-    rangeGroup.setAttribute("role", "group");
-    rangeGroup.setAttribute("aria-label", "Octave range");
-    var ranges = [
-      { id: "2oct", label: "2 oct" },
-      { id: "3oct", label: "3 oct" },
-      { id: "4oct", label: "4 oct" },
-      { id: "88", label: "88" }
-    ];
-    dom.rangeBtns = [];
-    for (i = 0; i < ranges.length; i++) {
-      (function (rg) {
-        var b = el("button", "studio-seg-btn", rg.label);
-        b.type = "button";
-        b.setAttribute("data-range", rg.id);
-        b.addEventListener("click", function () { setWindowRange(rg.id); });
-        rangeGroup.appendChild(b);
-        dom.rangeBtns.push(b);
-      })(ranges[i]);
-    }
-    octCluster.appendChild(rangeGroup);
-    keyBar.appendChild(octCluster);
-
-    // Key Labels + Tonic + Sustain
-    var rightKeyCluster = el("div", "studio-cluster");
-    var labelGroup = el("div", "studio-seg-group");
+    // Key Labels: C-B / Do-Si / Off + Tonic selector
+    var lblRow = addRow(secView, "Key Labels");
+    var lblStack = el("div", "studio-inline-actions");
+    var labelGroup = el("div", "studio-seg-group studio-seg-full");
     labelGroup.setAttribute("role", "group");
     labelGroup.setAttribute("aria-label", "Key labels");
     var lblModes = [
-      { id: "off", label: "Off" },
-      { id: "ag", label: "A\u2013G" },
-      { id: "solfege", label: "Do\u2013Si" }
+      { id: "ag", label: "C\u2013B" },
+      { id: "solfege", label: "Do\u2013Si" },
+      { id: "off", label: "Off" }
     ];
     dom.labelBtns = [];
     for (i = 0; i < lblModes.length; i++) {
@@ -971,7 +1373,7 @@
         dom.labelBtns.push(b);
       })(lblModes[i]);
     }
-    rightKeyCluster.appendChild(labelGroup);
+    lblStack.appendChild(labelGroup);
 
     var tonicWrap = el("label", "studio-tonic-wrap");
     tonicWrap.hidden = true;
@@ -998,53 +1400,379 @@
     tonicWrap.appendChild(tonicSelect);
     dom.tonicWrap = tonicWrap;
     dom.tonicSelect = tonicSelect;
-    rightKeyCluster.appendChild(tonicWrap);
+    lblStack.appendChild(tonicWrap);
+    lblRow.appendChild(lblStack);
 
-    var sustainBtn = el("button", "ui-chip studio-sustain-btn", "Sustain");
-    sustainBtn.id = "studio-sustain-btn";
-    sustainBtn.type = "button";
-    sustainBtn.setAttribute("aria-pressed", "false");
-    sustainBtn.addEventListener("click", function () {
-      if (AudioEngine) AudioEngine.unlock();
-      state.sustainButton = !state.sustainButton;
-      syncSustain();
+    // Octave zoom & range
+    var octRow = addRow(secView, "Octave & Range");
+    var octStack = el("div", "studio-oct-stack");
+    var octShiftBar = el("div", "studio-oct-shift");
+    var octDown = el("button", "ui-chip studio-icon-chip", "\u2039");
+    octDown.id = "studio-oct-down";
+    octDown.type = "button";
+    octDown.setAttribute("aria-label", "Shift keyboard down one octave");
+    octDown.addEventListener("click", function () { shiftWindow(-1); });
+    dom.octDownBtn = octDown;
+
+    var rangeLabel = el("span", "studio-range-label tabular", "C3\u2013C5");
+    dom.rangeLabel = rangeLabel;
+
+    var octUp = el("button", "ui-chip studio-icon-chip", "\u203a");
+    octUp.id = "studio-oct-up";
+    octUp.type = "button";
+    octUp.setAttribute("aria-label", "Shift keyboard up one octave");
+    octUp.addEventListener("click", function () { shiftWindow(1); });
+    dom.octUpBtn = octUp;
+
+    octShiftBar.appendChild(octDown);
+    octShiftBar.appendChild(rangeLabel);
+    octShiftBar.appendChild(octUp);
+    octStack.appendChild(octShiftBar);
+
+    var rangeGroup = el("div", "studio-seg-group studio-seg-full");
+    rangeGroup.setAttribute("role", "group");
+    rangeGroup.setAttribute("aria-label", "Octave range");
+    var ranges = [
+      { id: "2oct", label: "2 oct" },
+      { id: "3oct", label: "3 oct" },
+      { id: "4oct", label: "4 oct" },
+      { id: "88", label: "88" }
+    ];
+    dom.rangeBtns = [];
+    for (i = 0; i < ranges.length; i++) {
+      (function (rg) {
+        var b = el("button", "studio-seg-btn", rg.label);
+        b.type = "button";
+        b.setAttribute("data-range", rg.id);
+        b.addEventListener("click", function () { setWindowRange(rg.id); });
+        rangeGroup.appendChild(b);
+        dom.rangeBtns.push(b);
+      })(ranges[i]);
+    }
+    octStack.appendChild(rangeGroup);
+    octRow.appendChild(octStack);
+
+    // Optional synced Live Grand Staff strip toggle
+    var staffRow = addRow(secView, "Sheet Strip");
+    var staffToggleBtn = el("button", "ui-chip studio-toggle-chip", "Live Grand Staff: Off");
+    staffToggleBtn.id = "studio-staff-toggle-btn";
+    staffToggleBtn.type = "button";
+    staffToggleBtn.setAttribute("aria-pressed", "false");
+    staffToggleBtn.addEventListener("click", function () {
+      state.showLiveStaff = !state.showLiveStaff;
+      syncStaffToggleUI();
+      renderSheetStrip(true);
     });
-    dom.sustainBtn = sustainBtn;
-    rightKeyCluster.appendChild(sustainBtn);
+    dom.staffToggleBtn = staffToggleBtn;
+    staffRow.appendChild(staffToggleBtn);
 
-    keyBar.appendChild(rightKeyCluster);
-    shell.appendChild(keyBar);
+    // ---- Section 3: Audio & MIDI ----
+    var secAudio = addSection("Audio & MIDI");
 
-    // 4. Falling Notes Transport & Timing Practice Controls
-    var dock = el("div", "studio-dock");
+    // Sound / Volume + Mute
+    var volRow = addRow(secAudio, "Volume");
+    var volWrap = el("div", "studio-volume-wrap");
+    var muteBtn = el("button", "studio-icon-btn studio-mute-btn");
+    muteBtn.id = "studio-mute-btn";
+    muteBtn.type = "button";
+    muteBtn.setAttribute("aria-label", "Mute piano audio");
+    muteBtn.setAttribute("aria-pressed", "false");
+    muteBtn.appendChild(makeIcon(ICONS.volume, 18));
+    muteBtn.addEventListener("click", function () {
+      if (AudioEngine) AudioEngine.unlock();
+      state.muted = !state.muted;
+      syncAudioUI();
+      syncSettingsIndicator();
+    });
+    dom.muteBtn = muteBtn;
 
-    var row1 = el("div", "studio-dock-row");
-    var playBtn = el("button", "ui-btn studio-play-btn", "Play");
-    playBtn.id = "studio-play-btn";
-    playBtn.type = "button";
-    playBtn.addEventListener("click", function () {
+    var volSlider = document.createElement("input");
+    volSlider.id = "studio-volume-slider";
+    volSlider.className = "studio-volume-slider";
+    volSlider.type = "range";
+    volSlider.min = "0";
+    volSlider.max = "100";
+    volSlider.step = "1";
+    volSlider.value = String(Math.round(state.volume * 100));
+    volSlider.setAttribute("aria-label", "Piano volume");
+    volSlider.addEventListener("input", function () {
+      if (AudioEngine) AudioEngine.unlock();
+      var v = Number(volSlider.value) / 100;
+      state.volume = Math.max(0, Math.min(1, v));
+      if (state.volume > 0 && state.muted) state.muted = false;
+      syncAudioUI();
+      syncSettingsIndicator();
+    });
+    dom.volumeSlider = volSlider;
+
+    var volVal = el("span", "studio-volume-val tabular", Math.round(state.volume * 100) + "%");
+    dom.volumeVal = volVal;
+
+    volWrap.appendChild(muteBtn);
+    volWrap.appendChild(volSlider);
+    volWrap.appendChild(volVal);
+    volRow.appendChild(volWrap);
+
+    // Load MIDI & Web MIDI hardware controls
+    var midiRow = addRow(secAudio, "MIDI");
+    var midiActions = el("div", "studio-inline-actions");
+
+    var drawerLoadMidiBtn = el("button", "ui-chip studio-toggle-chip");
+    drawerLoadMidiBtn.id = "studio-settings-load-midi";
+    drawerLoadMidiBtn.type = "button";
+    drawerLoadMidiBtn.appendChild(makeIcon(ICONS.upload, 15));
+    drawerLoadMidiBtn.appendChild(el("span", "", "Load .mid File"));
+    drawerLoadMidiBtn.addEventListener("click", function () {
+      if (dom.midiFileInput) dom.midiFileInput.click();
+    });
+    midiActions.appendChild(drawerLoadMidiBtn);
+
+    if (MidiEngine && MidiEngine.isSupported()) {
+      var midiBtn = el("button", "ui-chip studio-midi-chip", "Connect Web MIDI");
+      midiBtn.id = "studio-midi-btn";
+      midiBtn.type = "button";
+      midiBtn.addEventListener("click", function () {
+        MidiEngine.connect();
+      });
+      midiActions.appendChild(midiBtn);
+      dom.midiBtn = midiBtn;
+
+      var midiSoundBtn = el("button", "ui-chip studio-midi-sound", "Synth On");
+      midiSoundBtn.id = "studio-midi-sound-btn";
+      midiSoundBtn.type = "button";
+      midiSoundBtn.hidden = true;
+      midiSoundBtn.setAttribute("aria-pressed", "true");
+      midiSoundBtn.addEventListener("click", function () {
+        state.midiLocalAudio = !state.midiLocalAudio;
+        midiSoundBtn.textContent = state.midiLocalAudio ? "Synth On" : "Synth Muted";
+        midiSoundBtn.setAttribute("aria-pressed", state.midiLocalAudio ? "true" : "false");
+      });
+      midiActions.appendChild(midiSoundBtn);
+      dom.midiSoundBtn = midiSoundBtn;
+    }
+
+    midiRow.appendChild(midiActions);
+
+    var kbdHint = el("p", "studio-kbd-hint muted", "Keyboard: Z\u2013M (lower) \u00b7 Q\u2013P (upper) \u00b7 [ / ] octave \u00b7 Space sustain \u00b7 Esc exit");
+    body.appendChild(kbdHint);
+
+    drawer.appendChild(body);
+    dom.settingsDrawer = drawer;
+
+    document.body.appendChild(backdrop);
+    document.body.appendChild(drawer);
+  }
+
+  // =========================================================================
+  // Build Minimal Studio DOM Once
+  // =========================================================================
+  function buildDom() {
+    if (dom.root) return dom.root;
+
+    buildSettingsDrawer();
+
+    var container = el("div", "studio-container");
+    var shell = el("section", "ui-card studio-shell");
+    shell.setAttribute("aria-label", "3D Studio Piano");
+
+    // 1. Compact Single-Row Studio Bar: Song Selector + Load MIDI + Full-Screen + Settings
+    var header = el("div", "studio-header");
+
+    var trackSelect = document.createElement("select");
+    trackSelect.id = "studio-track-select";
+    trackSelect.className = "studio-track-select";
+    trackSelect.setAttribute("aria-label", "Select piece or drill");
+    trackSelect.addEventListener("change", function () {
+      showMidiError("");
+      applyTrack(trackSelect.value, false);
+    });
+    dom.trackSelect = trackSelect;
+    header.appendChild(trackSelect);
+
+    // Hidden file input for client-side .mid / .midi loading
+    var fileInput = document.createElement("input");
+    fileInput.id = "studio-midi-file";
+    fileInput.type = "file";
+    fileInput.accept = ".mid,.midi,audio/midi,audio/x-midi";
+    fileInput.hidden = true;
+    fileInput.addEventListener("change", function () {
+      var f = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (f) handleMidiFile(f);
+    });
+    dom.midiFileInput = fileInput;
+    header.appendChild(fileInput);
+
+    var headerActions = el("div", "studio-header-actions");
+
+    var loadMidiBtn = el("button", "studio-bar-btn studio-load-midi-btn");
+    loadMidiBtn.id = "studio-load-midi-btn";
+    loadMidiBtn.type = "button";
+    loadMidiBtn.setAttribute("aria-label", "Load MIDI file (.mid)");
+    loadMidiBtn.title = "Load MIDI (.mid / .midi)";
+    loadMidiBtn.appendChild(makeIcon(ICONS.upload, 16));
+    var midiLabelShort = el("span", "studio-midi-lbl-short", "MIDI");
+    var midiLabelLong = el("span", "studio-midi-lbl-long", "Load MIDI");
+    loadMidiBtn.appendChild(midiLabelShort);
+    loadMidiBtn.appendChild(midiLabelLong);
+    loadMidiBtn.addEventListener("click", function () {
+      fileInput.click();
+    });
+    dom.loadMidiBtn = loadMidiBtn;
+    headerActions.appendChild(loadMidiBtn);
+
+    var fsBtn = el("button", "studio-icon-btn studio-fs-btn");
+    fsBtn.id = "studio-fullscreen-btn";
+    fsBtn.type = "button";
+    fsBtn.setAttribute("aria-label", "Full screen 3D piano");
+    fsBtn.setAttribute("aria-pressed", "false");
+    fsBtn.title = "Full screen";
+    fsBtn.appendChild(makeIcon(ICONS.expand, 18));
+    fsBtn.addEventListener("click", function () {
+      toggleFullscreen();
+    });
+    dom.fullscreenBtn = fsBtn;
+    headerActions.appendChild(fsBtn);
+
+    var settingsBtn = el("button", "studio-icon-btn studio-settings-btn");
+    settingsBtn.id = "studio-settings-btn";
+    settingsBtn.type = "button";
+    settingsBtn.setAttribute("aria-label", "Studio settings");
+    settingsBtn.setAttribute("aria-expanded", "false");
+    settingsBtn.setAttribute("aria-controls", "studio-settings-drawer");
+    settingsBtn.title = "Settings";
+    settingsBtn.appendChild(makeIcon(ICONS.settings, 18));
+    var settingsDot = el("span", "studio-settings-dot");
+    settingsDot.hidden = true;
+    settingsDot.setAttribute("aria-hidden", "true");
+    settingsBtn.appendChild(settingsDot);
+    settingsBtn.addEventListener("click", function () {
+      setSettingsOpen(!state.settingsOpen);
+    });
+    dom.settingsBtn = settingsBtn;
+    dom.settingsDot = settingsDot;
+    headerActions.appendChild(settingsBtn);
+
+    header.appendChild(headerActions);
+    shell.appendChild(header);
+
+    // Inline error toast for invalid/corrupted MIDI files
+    var midiError = el("div", "studio-error-toast");
+    midiError.id = "studio-midi-error";
+    midiError.setAttribute("role", "alert");
+    midiError.hidden = true;
+    var midiErrorText = el("span", "studio-error-text");
+    dom.midiErrorText = midiErrorText;
+    var midiErrorClose = el("button", "studio-error-close");
+    midiErrorClose.type = "button";
+    midiErrorClose.setAttribute("aria-label", "Dismiss error");
+    midiErrorClose.appendChild(makeIcon(ICONS.close, 16));
+    midiErrorClose.addEventListener("click", function () { showMidiError(""); });
+    midiError.appendChild(midiErrorText);
+    midiError.appendChild(midiErrorClose);
+    dom.midiError = midiError;
+    shell.appendChild(midiError);
+
+    // 2. Unobstructed 3D Piano + Falling Notes Stage
+    var stageWrap = el("div", "studio-stage-wrap");
+    stageWrap.id = "studio-stage-wrap";
+    var stage = el("div", "studio-stage");
+    stage.id = "studio-stage";
+    stageWrap.appendChild(stage);
+    dom.stageWrap = stageWrap;
+    dom.stage = stage;
+
+    // Live Chord Pill (hidden when idle; appears subtly only while notes are pressed)
+    var chordBadge = el("div", "studio-chord-badge");
+    chordBadge.id = "studio-chord-badge";
+    chordBadge.setAttribute("aria-live", "polite");
+    chordBadge.hidden = true;
+    dom.chordBadge = chordBadge;
+    stageWrap.appendChild(chordBadge);
+
+    // Wait Mode prompt (hidden unless actively paused waiting for target notes)
+    var waitPill = el("div", "studio-wait-pill");
+    waitPill.id = "studio-wait-pill";
+    waitPill.hidden = true;
+    dom.waitPill = waitPill;
+    stageWrap.appendChild(waitPill);
+
+    // Desktop drag-and-drop overlay for .mid/.midi files
+    var dropOverlay = el("div", "studio-drop-overlay");
+    dropOverlay.setAttribute("aria-hidden", "true");
+    dropOverlay.appendChild(el("span", "studio-drop-label", "Drop .mid file to load"));
+    stageWrap.appendChild(dropOverlay);
+
+    // Tiny semi-transparent floating pill ONLY visible inside Full-Screen mode
+    var fsPill = el("div", "studio-fs-pill");
+    fsPill.id = "studio-fs-pill";
+    fsPill.setAttribute("role", "toolbar");
+    fsPill.setAttribute("aria-label", "Full-screen piano controls");
+    fsPill.hidden = true;
+
+    var fsPlayBtn = el("button", "studio-fs-action studio-fs-play");
+    fsPlayBtn.id = "studio-fs-play-btn";
+    fsPlayBtn.type = "button";
+    fsPlayBtn.addEventListener("click", function () {
       setPlaying(!(state.timeline && state.timeline.playing));
     });
-    dom.playBtn = playBtn;
+    renderPlayButtonContent(fsPlayBtn, false);
+    dom.fsPlayBtn = fsPlayBtn;
 
-    var restartBtn = el("button", "ui-btn ui-btn-ghost studio-restart-btn", "\u21ba");
-    restartBtn.id = "studio-restart-btn";
-    restartBtn.type = "button";
-    restartBtn.setAttribute("aria-label", "Restart track");
-    restartBtn.addEventListener("click", function () {
-      if (!state.timeline) return;
-      clearTrackPressed();
-      var startBeat = state.timeline.loop.enabled
-        ? (state.timeline.loop.startBar - 1) * state.timeline.track.beatsPerBar
-        : 0;
-      Engine.seekTimeline(state.timeline, startBeat);
-      updateWaitUI([]);
-      syncTransportUI();
-      renderSheetStrip(true);
-      pushFallingNotesToRenderer();
+    var fsWaitBtn = el("button", "studio-fs-action studio-fs-wait", "Wait");
+    fsWaitBtn.id = "studio-fs-wait-btn";
+    fsWaitBtn.type = "button";
+    fsWaitBtn.setAttribute("aria-pressed", "false");
+    fsWaitBtn.addEventListener("click", toggleWaitMode);
+    dom.fsWaitBtn = fsWaitBtn;
+
+    var fsExitBtn = el("button", "studio-fs-action studio-fs-exit");
+    fsExitBtn.id = "studio-fs-exit-btn";
+    fsExitBtn.type = "button";
+    fsExitBtn.setAttribute("aria-label", "Exit full screen");
+    fsExitBtn.appendChild(makeIcon(ICONS.compress, 16));
+    fsExitBtn.appendChild(el("span", "", "Exit"));
+    fsExitBtn.addEventListener("click", function () {
+      exitFullscreen();
+    });
+    dom.fsExitBtn = fsExitBtn;
+
+    fsPill.appendChild(fsPlayBtn);
+    fsPill.appendChild(fsWaitBtn);
+    fsPill.appendChild(fsExitBtn);
+    dom.fsPill = fsPill;
+    stageWrap.appendChild(fsPill);
+
+    // Drag-and-drop listeners on 3D stage
+    var dragDepth = 0;
+    stageWrap.addEventListener("dragenter", function (ev) {
+      if (!ev.dataTransfer || !ev.dataTransfer.types) return;
+      ev.preventDefault();
+      dragDepth += 1;
+      stageWrap.classList.add("is-dragover");
+    });
+    stageWrap.addEventListener("dragover", function (ev) {
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+    });
+    stageWrap.addEventListener("dragleave", function () {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) stageWrap.classList.remove("is-dragover");
+    });
+    stageWrap.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      dragDepth = 0;
+      stageWrap.classList.remove("is-dragover");
+      var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (f) handleMidiFile(f);
     });
 
-    var seekWrap = el("div", "studio-seek-wrap");
+    shell.appendChild(stageWrap);
+
+    // 3. Minimal Bottom Playback Bar: Slim Scrubber + ONLY Play/Pause, Wait Mode, Sustain
+    var transport = el("div", "studio-transport");
+
+    var scrubRow = el("div", "studio-scrub-row");
     var scrubber = document.createElement("input");
     scrubber.id = "studio-scrubber";
     scrubber.className = "studio-scrubber";
@@ -1065,171 +1793,52 @@
     });
     dom.scrubber = scrubber;
 
-    var timeReadout = el("span", "studio-time-readout tabular", "Bar 1/12 \u00b7 0:00 / 0:43");
+    var timeReadout = el("span", "studio-time-readout tabular", "Bar 1/57 \u00b7 0:00 / 2:54");
     dom.timeReadout = timeReadout;
-    seekWrap.appendChild(scrubber);
-    seekWrap.appendChild(timeReadout);
+    scrubRow.appendChild(scrubber);
+    scrubRow.appendChild(timeReadout);
+    transport.appendChild(scrubRow);
 
-    var speedGroup = el("div", "studio-seg-group");
-    speedGroup.setAttribute("role", "group");
-    speedGroup.setAttribute("aria-label", "Playback speed");
-    dom.speedBtns = [];
-    var spds = [
-      { v: 0.5, label: "0.5\u00d7" },
-      { v: 0.75, label: "0.75\u00d7" },
-      { v: 1, label: "1\u00d7" }
-    ];
-    for (i = 0; i < spds.length; i++) {
-      (function (sp) {
-        var b = el("button", "studio-seg-btn tabular", sp.label);
-        b.type = "button";
-        b.setAttribute("data-speed", String(sp.v));
-        b.addEventListener("click", function () {
-          if (!state.timeline) return;
-          state.timeline.speed = sp.v;
-          syncTransportUI();
-        });
-        speedGroup.appendChild(b);
-        dom.speedBtns.push(b);
-      })(spds[i]);
-    }
+    var primaryRow = el("div", "studio-primary-bar");
 
-    row1.appendChild(playBtn);
-    row1.appendChild(restartBtn);
-    row1.appendChild(seekWrap);
-    row1.appendChild(speedGroup);
-    dock.appendChild(row1);
+    var playBtn = el("button", "ui-btn studio-play-btn");
+    playBtn.id = "studio-play-btn";
+    playBtn.type = "button";
+    playBtn.addEventListener("click", function () {
+      setPlaying(!(state.timeline && state.timeline.playing));
+    });
+    renderPlayButtonContent(playBtn, false);
+    dom.playBtn = playBtn;
 
-    // Row 2: Hand Filter, Wait Mode, Metronome, A-B Bar Loop
-    var row2 = el("div", "studio-dock-row studio-tools-row");
-
-    var handGroup = el("div", "studio-seg-group");
-    handGroup.setAttribute("role", "group");
-    handGroup.setAttribute("aria-label", "Hand filter");
-    dom.handBtns = [];
-    var hands = [
-      { id: "both", label: "Both" },
-      { id: "right", label: "Right" },
-      { id: "left", label: "Left" }
-    ];
-    for (i = 0; i < hands.length; i++) {
-      (function (hd) {
-        var b = el("button", "studio-seg-btn", hd.label);
-        b.type = "button";
-        b.setAttribute("data-hand", hd.id);
-        b.addEventListener("click", function () {
-          if (!state.timeline) return;
-          clearTrackPressed();
-          state.timeline.handFilter = hd.id;
-          state.timeline.waitPending = null;
-          updateWaitUI([]);
-          syncTransportUI();
-          pushFallingNotesToRenderer();
-        });
-        handGroup.appendChild(b);
-        dom.handBtns.push(b);
-      })(hands[i]);
-    }
-    row2.appendChild(handGroup);
-
-    var waitBtn = el("button", "ui-chip studio-toggle-chip", "Wait Mode");
+    var waitBtn = el("button", "ui-chip studio-primary-chip", "Wait Mode");
     waitBtn.id = "studio-wait-btn";
     waitBtn.type = "button";
     waitBtn.setAttribute("aria-pressed", "false");
-    waitBtn.addEventListener("click", function () {
-      if (!state.timeline) return;
-      state.timeline.waitMode = !state.timeline.waitMode;
-      if (!state.timeline.waitMode) {
-        state.timeline.waitPending = null;
-        updateWaitUI([]);
-      }
-      syncTransportUI();
-    });
+    waitBtn.addEventListener("click", toggleWaitMode);
     dom.waitBtn = waitBtn;
-    row2.appendChild(waitBtn);
 
-    var metroBtn = el("button", "ui-chip studio-toggle-chip tabular", "Metro \u00b7 66");
-    metroBtn.id = "studio-metro-btn";
-    metroBtn.type = "button";
-    metroBtn.setAttribute("aria-pressed", "false");
-    metroBtn.addEventListener("click", function () {
-      if (!state.timeline) return;
+    var sustainBtn = el("button", "ui-chip studio-primary-chip", "Sustain");
+    sustainBtn.id = "studio-sustain-btn";
+    sustainBtn.type = "button";
+    sustainBtn.setAttribute("aria-pressed", "false");
+    sustainBtn.addEventListener("click", function () {
       if (AudioEngine) AudioEngine.unlock();
-      state.timeline.metronome = !state.timeline.metronome;
-      syncTransportUI();
+      state.sustainButton = !state.sustainButton;
+      syncSustain();
     });
-    dom.metroBtn = metroBtn;
-    row2.appendChild(metroBtn);
+    dom.sustainBtn = sustainBtn;
 
-    var loopBtn = el("button", "ui-chip studio-toggle-chip tabular", "A\u2013B Loop");
-    loopBtn.id = "studio-loop-btn";
-    loopBtn.type = "button";
-    loopBtn.setAttribute("aria-pressed", "false");
-    loopBtn.addEventListener("click", function () {
-      if (!state.timeline) return;
-      var curBar = Engine.barBeatAt(state.timeline.beat, state.timeline.track.beatsPerBar).bar;
-      var nextEnabled = !state.timeline.loop.enabled;
-      var maxB = Math.max(1, state.timeline.track.totalBars || 1);
-      var startB = nextEnabled ? Math.min(curBar, maxB) : state.timeline.loop.startBar;
-      var endB = nextEnabled ? Math.min(startB + 3, maxB) : state.timeline.loop.endBar;
-      Engine.setLoopRange(state.timeline, nextEnabled, startB, endB);
-      syncLoopUI();
-      syncTransportUI();
-    });
-    dom.loopBtn = loopBtn;
-    row2.appendChild(loopBtn);
+    primaryRow.appendChild(playBtn);
+    primaryRow.appendChild(waitBtn);
+    primaryRow.appendChild(sustainBtn);
+    transport.appendChild(primaryRow);
 
-    // Compact A-B bar steppers (visible when A-B loop is active)
-    var loopControls = el("div", "studio-loop-steppers");
-    loopControls.hidden = true;
-    function makeStepper(prefix, onDelta) {
-      var wrap = el("div", "studio-stepper");
-      var minus = el("button", "studio-step-btn", "\u2212");
-      minus.type = "button";
-      minus.setAttribute("aria-label", prefix + " minus one bar");
-      minus.addEventListener("click", function () { onDelta(-1); });
-      var val = el("span", "studio-step-val tabular", "Bar 1");
-      var plus = el("button", "studio-step-btn", "+");
-      plus.type = "button";
-      plus.setAttribute("aria-label", prefix + " plus one bar");
-      plus.addEventListener("click", function () { onDelta(1); });
-      wrap.appendChild(minus);
-      wrap.appendChild(val);
-      wrap.appendChild(plus);
-      return { wrap: wrap, val: val };
-    }
-    var stA = makeStepper("Loop start", function (d) {
-      if (!state.timeline) return;
-      Engine.setLoopRange(state.timeline, true, state.timeline.loop.startBar + d, state.timeline.loop.endBar);
-      syncLoopUI();
-    });
-    var stB = makeStepper("Loop end", function (d) {
-      if (!state.timeline) return;
-      Engine.setLoopRange(state.timeline, true, state.timeline.loop.startBar, state.timeline.loop.endBar + d);
-      syncLoopUI();
-    });
-    dom.loopStartVal = stA.val;
-    dom.loopEndVal = stB.val;
-    loopControls.appendChild(el("span", "studio-loop-tag", "A"));
-    loopControls.appendChild(stA.wrap);
-    loopControls.appendChild(el("span", "studio-loop-tag", "B"));
-    loopControls.appendChild(stB.wrap);
-    dom.loopControls = loopControls;
-    row2.appendChild(loopControls);
+    shell.appendChild(transport);
 
-    dock.appendChild(row2);
-
-    // Quick section jump strip
-    var sectionsRow = el("div", "studio-sections-row");
-    sectionsRow.hidden = true;
-    dom.sectionsRow = sectionsRow;
-    dock.appendChild(sectionsRow);
-
-    shell.appendChild(dock);
-
-    // 5. Synced Current-Bar Sheet Strip
+    // 4. Optional Synced Current-Bar Live Staff Strip (off by default, toggled via Settings)
     var sheetStrip = el("div", "studio-sheet-strip");
     sheetStrip.id = "studio-sheet-strip";
+    sheetStrip.hidden = true;
     var sheetHead = el("div", "studio-sheet-head");
     var sheetLabel = el("p", "studio-sheet-label tabular", "Bar 1");
     dom.sheetLabel = sheetLabel;
@@ -1250,12 +1859,50 @@
     dom.sheetStrip = sheetStrip;
     shell.appendChild(sheetStrip);
 
-    // Subtle desktop keyboard hint line
-    var kbdHint = el("p", "studio-kbd-hint muted", "Keyboard: Z\u2013M (lower) \u00b7 Q\u2013P (upper) \u00b7 [ / ] octave \u00b7 Space sustain");
-    shell.appendChild(kbdHint);
+    container.appendChild(shell);
 
-    dom.root = shell;
-    return shell;
+    // 5. Subtle secondary mode links on Home view for active repertoire piece (Sheet + Video / Audio Take)
+    var pieceLinks = el("div", "studio-piece-links");
+    pieceLinks.id = "studio-piece-links";
+    pieceLinks.setAttribute("aria-label", "More views for selected piece");
+    pieceLinks.hidden = true;
+
+    var linkSheet = el("button", "studio-piece-link", "Sheet + Video");
+    linkSheet.type = "button";
+    linkSheet.addEventListener("click", function () {
+      if (typeof state.onOpenPieceTab === "function" && REPERTOIRE_IDS[state.trackId]) {
+        state.onOpenPieceTab(state.trackId, "sheet");
+      }
+    });
+
+    var linkAudio = el("button", "studio-piece-link", "Audio Take");
+    linkAudio.type = "button";
+    linkAudio.addEventListener("click", function () {
+      if (typeof state.onOpenPieceTab === "function" && REPERTOIRE_IDS[state.trackId]) {
+        state.onOpenPieceTab(state.trackId, "audio");
+      }
+    });
+
+    pieceLinks.appendChild(linkSheet);
+    pieceLinks.appendChild(linkAudio);
+    dom.pieceLinks = pieceLinks;
+    container.appendChild(pieceLinks);
+
+    // Observe stageWrap size changes (viewport resize, orientation change, full-screen toggle)
+    if (typeof ResizeObserver === "function") {
+      state.resizeObserver = new ResizeObserver(function () {
+        if (state.renderer && state.mounted) {
+          state.renderer.resize();
+          pushFallingNotesToRenderer();
+          state.renderer.render(0.016);
+        }
+      });
+      state.resizeObserver.observe(stageWrap);
+    }
+
+    dom.shell = shell;
+    dom.root = container;
+    return container;
   }
 
   // =========================================================================
@@ -1275,11 +1922,9 @@
     if (state.timeline && state.timeline.playing) {
       var step = Engine.stepTimeline(state.timeline, dt);
       var i;
-      // Play metronome click on beat crossings
       if (step.metronome && AudioEngine) {
         AudioEngine.playMetronomeClick(step.metronome.isDownbeat);
       }
-      // Note offs
       for (i = 0; i < step.noteOffs.length; i++) {
         var noff = step.noteOffs[i];
         var entry = state.trackPressed[noff.midi];
@@ -1292,7 +1937,6 @@
           updateKeyVisual(noff.midi);
         }
       }
-      // Note ons (only play audio automatically when not waiting)
       for (i = 0; i < step.noteOns.length; i++) {
         var non = step.noteOns[i];
         if (!state.trackPressed[non.midi]) {
@@ -1314,7 +1958,7 @@
 
       pushFallingNotesToRenderer();
       syncTransportUI();
-      renderSheetStrip(false);
+      if (state.showLiveStaff) renderSheetStrip(false);
       if (step.noteOns.length || step.noteOffs.length) updateLiveChordBadge();
     }
 
@@ -1337,7 +1981,7 @@
   }
 
   // =========================================================================
-  // Global Listeners: Theme Sync, Resize, QWERTY Keyboard, Web MIDI
+  // Global Listeners: Theme Sync, Fullscreen, Resize, QWERTY, Web MIDI
   // =========================================================================
   var globalBound = false;
   function bindGlobalListeners() {
@@ -1352,13 +1996,24 @@
 
     document.addEventListener("dong-ui-themechange", syncTheme);
 
-    // Also watch html class directly so manual/test html.dark toggles update 3D lighting immediately
     if (typeof MutationObserver === "function") {
       var mo = new MutationObserver(syncTheme);
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     }
 
-    // Resize observer
+    function onFsChange() {
+      var fsEl = getNativeFullscreenEl();
+      if (fsEl === dom.stageWrap) {
+        state.nativeFullscreen = true;
+        scheduleStageResize();
+      } else if (!fsEl && state.nativeFullscreen && state.fullscreen) {
+        state.nativeFullscreen = false;
+        exitFullscreen();
+      }
+    }
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+
     var resizeTimer = 0;
     root.addEventListener("resize", function () {
       if (!state.mounted) return;
@@ -1368,7 +2023,11 @@
       }, 60);
     });
 
-    // QWERTY 2-row piano input
+    root.addEventListener("orientationchange", function () {
+      if (!state.mounted) return;
+      scheduleStageResize();
+    });
+
     function isTypingTarget(target) {
       if (!target || !target.tagName) return false;
       var tag = target.tagName;
@@ -1377,11 +2036,24 @@
 
     root.addEventListener("keydown", function (ev) {
       if (!state.mounted) return;
+
+      if (ev.key === "Escape") {
+        if (state.settingsOpen) {
+          ev.preventDefault();
+          setSettingsOpen(false);
+          return;
+        }
+        if (state.fullscreen) {
+          ev.preventDefault();
+          exitFullscreen();
+          return;
+        }
+      }
+
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (isTypingTarget(ev.target)) return;
 
       if (ev.code === "Space") {
-        // Don't hijack Space when focused on a button
         if (ev.target && ev.target.tagName === "BUTTON") return;
         ev.preventDefault();
         if (!state.sustainSpace) {
@@ -1442,7 +2114,6 @@
       }
     });
 
-    // Configure Web MIDI callbacks
     if (MidiEngine) {
       MidiEngine.configure({
         onNoteOn: function (midi, vel) {
@@ -1459,6 +2130,8 @@
           syncSustain();
         },
         onStatus: function (info) {
+          state.midiConnected = info.state === "connected" || info.state === "ready";
+          syncSettingsIndicator();
           if (!dom.midiBtn) return;
           if (info.state === "connected") {
             dom.midiBtn.textContent = "MIDI \u00b7 " + (info.devices[0] || "Connected");
@@ -1471,7 +2144,7 @@
           } else if (info.state === "connecting") {
             dom.midiBtn.textContent = "Connecting\u2026";
           } else {
-            dom.midiBtn.textContent = "Connect MIDI";
+            dom.midiBtn.textContent = "Connect Web MIDI";
             dom.midiBtn.classList.remove("is-connected");
             if (dom.midiSoundBtn) dom.midiSoundBtn.hidden = true;
           }
@@ -1508,7 +2181,7 @@
     bindGlobalListeners();
     var o = opts && typeof opts === "object" ? opts : {};
 
-    var shell = buildDom();
+    var container = buildDom();
     if (!state.windowRange) {
       var defRange = Engine.defaultRangeForWidth(root.innerWidth || 1024);
       state.windowRange = Engine.createOctaveWindow(defRange);
@@ -1517,11 +2190,13 @@
     state.context = o.context === "piece" ? "piece" : "home";
     state.piece = o.piece || null;
     state.onOpenSheetVideo = typeof o.onOpenSheetVideo === "function" ? o.onOpenSheetVideo : null;
+    state.onOpenPieceTab = typeof o.onOpenPieceTab === "function" ? o.onOpenPieceTab : null;
+    state.hasPiece = typeof o.hasPiece === "function" ? o.hasPiece : null;
     state.getLineImageUrl = typeof o.getLineImageUrl === "function" ? o.getLineImageUrl : null;
 
-    if (shell.parentNode !== slotEl) {
+    if (container.parentNode !== slotEl) {
       while (slotEl.firstChild) slotEl.removeChild(slotEl.firstChild);
-      slotEl.appendChild(shell);
+      slotEl.appendChild(container);
     }
     state.slot = slotEl;
     state.mounted = true;
@@ -1530,6 +2205,9 @@
     syncWindowUI();
     syncLabelUI();
     syncSustain();
+    syncAudioUI();
+    syncStaffToggleUI();
+    syncPieceLinksUI();
     updateLiveChordBadge();
 
     loadCatalog().then(function (map) {
@@ -1538,11 +2216,13 @@
         if (state.trackId !== state.piece.id || !state.timeline) {
           applyTrack(state.piece.id, false);
         } else {
+          syncPieceLinksUI();
           renderSheetStrip(true);
         }
       } else if (!state.timeline) {
         applyTrack(state.trackId, false);
       } else {
+        syncPieceLinksUI();
         renderSheetStrip(true);
         pushFallingNotesToRenderer();
       }
@@ -1551,20 +2231,15 @@
     ensureRenderer();
     if (state.renderer) {
       state.renderer.setTheme(isDark() ? "dark" : "light");
-      // Defer resize slightly so layout measurements reflect the new container
-      root.requestAnimationFrame(function () {
-        if (state.renderer && state.mounted) {
-          state.renderer.resize();
-          pushFallingNotesToRenderer();
-          state.renderer.render(0.016);
-        }
-      });
+      scheduleStageResize();
     }
     startLoop();
   }
 
   function unmount() {
     if (!state.mounted) return;
+    setSettingsOpen(false);
+    exitFullscreen();
     setPlaying(false);
     state.mounted = false;
     stopLoop();
@@ -1592,18 +2267,32 @@
     resize: resize,
     hasTrack: hasTrack,
     loadCatalog: loadCatalog,
-    // Expose clean test/debug introspection hooks
+    enterFullscreen: enterFullscreen,
+    exitFullscreen: exitFullscreen,
+    setSettingsOpen: setSettingsOpen,
+    loadMidiFile: handleMidiFile,
     getState: function () {
       return {
         mounted: state.mounted,
         rendererMode: state.renderer ? state.renderer.mode : "loading",
         trackId: state.trackId,
+        coverage: state.timeline && state.timeline.track ? state.timeline.track.coverage : "",
         cameraMode: state.cameraMode,
         labelMode: state.labelMode,
         tonic: state.tonic,
         window: state.windowRange,
         playing: !!(state.timeline && state.timeline.playing),
         waitMode: !!(state.timeline && state.timeline.waitMode),
+        sustain: effectiveSustain(),
+        fullscreen: state.fullscreen,
+        settingsOpen: state.settingsOpen,
+        showLiveStaff: state.showLiveStaff,
+        volume: state.volume,
+        muted: state.muted,
+        speed: state.timeline ? state.timeline.speed : 1,
+        handFilter: state.timeline ? state.timeline.handFilter : "both",
+        metronome: !!(state.timeline && state.timeline.metronome),
+        loop: state.timeline ? state.timeline.loop : null,
         beat: state.timeline ? state.timeline.beat : 0
       };
     }
