@@ -21,6 +21,7 @@
     editing: null,
     images: {},
     lineFilter: "all",
+    pieceTab: "studio",
     pendingLaunch: null
   };
 
@@ -657,6 +658,7 @@
 
   function openPiece(id) {
     state.lineFilter = "all";
+    if (!state.pendingLaunch) state.pieceTab = "studio";
     location.hash = "#/piece/" + encodeURIComponent(id);
   }
 
@@ -858,6 +860,59 @@
     return card;
   }
 
+  function renderPieceModeTabs(piece) {
+    var nav = el("div", "piece-mode-tabs");
+    nav.setAttribute("role", "tablist");
+    nav.setAttribute("aria-label", "Practice mode");
+    var tabs = [
+      { id: "studio", label: "3D Studio" },
+      { id: "sheet", label: "Sheet + Video" },
+      { id: "audio", label: "Audio Take" }
+    ];
+    var i;
+    for (i = 0; i < tabs.length; i++) {
+      (function (t) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "piece-mode-tab" + (state.pieceTab === t.id ? " is-active" : "");
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("data-piece-tab", t.id);
+        btn.setAttribute("aria-selected", state.pieceTab === t.id ? "true" : "false");
+        btn.textContent = t.label;
+        btn.addEventListener("click", function () {
+          if (state.pieceTab === t.id) return;
+          state.pieceTab = t.id;
+          paint();
+        });
+        nav.appendChild(btn);
+      })(tabs[i]);
+    }
+    return nav;
+  }
+
+  function renderPieceStudioSummary(piece) {
+    var card = el("div", "ui-card piece-studio-summary");
+    var progress = window.PianoPractice ? PianoPractice.pieceProgress(piece) : { done: 0, inProgress: 0, notStarted: 0, total: 0, percent: 0 };
+    if (progress.total) {
+      var statsRow = el("div", "piece-hero-stats");
+      addText(statsRow, progress.done + " done \u00b7 " + progress.inProgress + " practicing \u00b7 " + progress.notStarted + " left", "muted piece-hero-counts");
+      addText(statsRow, progress.percent + "%", "piece-hero-pct");
+      card.appendChild(statsRow);
+      var inProgPct = Math.round((progress.inProgress / progress.total) * 100);
+      card.appendChild(bar(progress.percent, inProgPct));
+    }
+    var actions = el("div", "piece-quick-tools");
+    var sheet = sheetMusicButton(piece, false);
+    if (sheet) actions.appendChild(sheet);
+    var quickLog = document.createElement("a");
+    quickLog.className = "ui-btn ui-btn-ghost piece-log-btn";
+    quickLog.href = "#/log?piece=" + encodeURIComponent(piece.id);
+    quickLog.textContent = "+ Log session";
+    actions.appendChild(quickLog);
+    card.appendChild(actions);
+    return card;
+  }
+
   function renderPiece(pieces) {
     var root = document.getElementById("piece-body");
     var titleEl = document.getElementById("piece-heading");
@@ -886,6 +941,11 @@
       root.appendChild(muted("That piece is not in the log."));
       return;
     }
+
+    if (state.pendingLaunch && state.pendingLaunch.pieceId === piece.id) {
+      state.pieceTab = "sheet";
+    }
+
     if (window.AudioUi && AudioUi.sync) AudioUi.sync(piece);
     if (titleEl) titleEl.textContent = piece.title || id;
     var tempo = PianoCore.tempoView(piece);
@@ -900,7 +960,46 @@
       countEl.hidden = !countEl.textContent;
     }
 
+    // Keep single #yt-player synced and mounted; show panel only on Sheet + Video tab
     if (window.PianoVideoUi && PianoVideoUi.sync) PianoVideoUi.sync(piece);
+    if (window.PianoVideoUi && PianoVideoUi.setPanelVisible) {
+      PianoVideoUi.setPanelVisible(state.pieceTab === "sheet");
+    }
+
+    root.appendChild(renderPieceModeTabs(piece));
+
+    if (state.pieceTab === "studio") {
+      var slot = el("div", "studio-slot");
+      slot.id = "studio-piece-slot";
+      root.appendChild(slot);
+      root.appendChild(renderPieceStudioSummary(piece));
+      if (window.PianoStudioUi && typeof PianoStudioUi.mount === "function") {
+        PianoStudioUi.mount(slot, {
+          context: "piece",
+          piece: piece,
+          getLineImageUrl: function (path) { return path && state.images[path] ? state.images[path] : ""; },
+          onOpenSheetVideo: function () {
+            state.pieceTab = "sheet";
+            paint();
+          }
+        });
+      }
+      return;
+    }
+
+    if (window.PianoStudioUi && typeof PianoStudioUi.unmount === "function") {
+      PianoStudioUi.unmount();
+    }
+
+    if (state.pieceTab === "audio") {
+      if (window.AudioUi && typeof AudioUi.launchCard === "function") {
+        root.appendChild(AudioUi.launchCard(piece));
+      }
+      root.appendChild(renderTempo(piece, true));
+      return;
+    }
+
+    // Sheet + Video tab (preserves 100% of existing sheet + YouTube sync & line cards)
     var cues = window.PianoVideoUi && PianoVideoUi.cuesFor ? PianoVideoUi.cuesFor(piece) : [];
 
     root.appendChild(renderPieceHero(piece, cues));
@@ -952,11 +1051,6 @@
     }
     root.appendChild(linesSection);
 
-    if (window.AudioUi && typeof AudioUi.launchCard === "function") {
-      root.appendChild(AudioUi.launchCard(piece));
-    }
-    root.appendChild(renderTempo(piece));
-
     if (window.PianoVideoUi && PianoVideoUi.applyCardState) PianoVideoUi.applyCardState();
 
     if (state.pendingLaunch && state.pendingLaunch.pieceId === piece.id) {
@@ -972,10 +1066,11 @@
     }
   }
 
-  function renderTempo(piece) {
+  function renderTempo(piece, defaultOpen) {
     var view = PianoCore.tempoView(piece);
     var drawer = document.createElement("details");
     drawer.className = "ui-card tempo-drawer";
+    if (defaultOpen) drawer.open = true;
     var summary = document.createElement("summary");
     summary.className = "tempo-drawer-summary";
     var sumLeft = el("div", "tempo-sum-left");
@@ -1551,7 +1646,21 @@
       tabs[i].setAttribute("aria-current", key === activeTab ? "page" : "false");
     }
 
-    if (piece) window.scrollTo(0, 0);
+    if (piece) {
+      window.scrollTo(0, 0);
+      if (window.PianoStudioUi && typeof PianoStudioUi.resize === "function") {
+        PianoStudioUi.resize();
+      }
+    } else if (practice) {
+      var homeSlot = document.getElementById("studio-home-slot");
+      if (homeSlot && window.PianoStudioUi && typeof PianoStudioUi.mount === "function") {
+        PianoStudioUi.mount(homeSlot, { context: "home" });
+      }
+    } else {
+      if (window.PianoStudioUi && typeof PianoStudioUi.unmount === "function") {
+        PianoStudioUi.unmount();
+      }
+    }
   }
 
   function toggleOther() {
