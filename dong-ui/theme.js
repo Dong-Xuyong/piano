@@ -141,6 +141,14 @@
       else if (mq.addListener) mq.addListener(onChange);
     }
 
+    if (global.addEventListener) {
+      global.addEventListener("storage", function (ev) {
+        if (!ev || ev.key === STORAGE_KEY || ev.key === null) {
+          apply(currentResolved());
+        }
+      });
+    }
+
     return {
       get: currentResolved,
       set: setTheme,
