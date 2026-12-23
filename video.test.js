@@ -72,7 +72,8 @@ assert.deepStrictEqual(
 assert.strictEqual(Video.loopCatch(mapped.cues, 30, 180), null, "deep inside a later section does not rewind");
 assert.strictEqual(Video.loopCatch(mapped.cues, 22.6, 180).start, 12.5);
 
-assert.deepStrictEqual(Video.supportedRates([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]), [0.5, 0.75, 1]);
+assert.deepStrictEqual(Video.supportedRates([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]), [0.5, 0.75, 0.85, 1]);
+assert.deepStrictEqual(Video.supportedRates([0.5, 0.75, 0.85, 1]), [0.5, 0.75, 0.85, 1]);
 assert.deepStrictEqual(Video.supportedRates([1, 1.25, 1.5]), [1], "hide rates the video does not offer");
 assert.deepStrictEqual(Video.supportedRates([0.5, 1]), [0.5, 1]);
 assert.deepStrictEqual(Video.supportedRates([]), [1], "before metadata, only 1x");
@@ -314,9 +315,40 @@ var secondPass = Video.passAt(repeated, 9);
 assert.strictEqual(secondPass.bar, 1);
 assert.strictEqual(secondPass.start, 8);
 assert.strictEqual(secondPass.end, 12);
+assert.strictEqual(secondPass.passNumber, 2);
+assert.strictEqual(secondPass.passCount, 2);
 assert.strictEqual(Video.passAt(repeated, 3).start, 0);
 assert.strictEqual(Video.passAt(repeated, 3).index, 0);
+assert.strictEqual(Video.passAt(repeated, 3).passNumber, 1);
+assert.strictEqual(Video.passAt(repeated, 3).passCount, 2);
 assert.strictEqual(Video.passAt(repeated, 9).index, 2);
+
+var passesBar1 = Video.barPasses(repeated, 1);
+assert.strictEqual(passesBar1.length, 2);
+assert.strictEqual(passesBar1[0].start, 0);
+assert.strictEqual(passesBar1[1].start, 8);
+assert.strictEqual(Video.barTimeBounds(repeated, 1, 2).start, 8);
+
+var nuvoleLine44Passes = Video.linePasses({ n: 15, bars: "44-46" }, nuvole.bars);
+assert.strictEqual(nuvoleLine44Passes.length, 2, "Nuvole bars 44-46 have 2 passes");
+assert.strictEqual(nuvoleLine44Passes[0].passNumber, 1);
+assert.strictEqual(nuvoleLine44Passes[1].passNumber, 2);
+assert.ok(nuvoleLine44Passes[1].start > nuvoleLine44Passes[0].start);
+
+var ab = Video.abLoopBounds({ start: 13.6, end: 16.0, bar: 6 }, { start: 20.8, end: 23.2, bar: 9 }, 180);
+assert.strictEqual(ab.start, 13.6);
+assert.strictEqual(ab.end, 23.2);
+assert.strictEqual(ab.startBar, 6);
+assert.strictEqual(ab.endBar, 9);
+assert.strictEqual(ab.label, "Bars 6\u20139");
+assert.strictEqual(Video.shouldAbLoop(ab, 20), false);
+assert.strictEqual(Video.shouldAbLoop(ab, 23.16), true);
+var abReversed = Video.abLoopBounds({ start: 20.8, end: 23.2, bar: 9 }, { start: 13.6, end: 16.0, bar: 6 }, 180);
+assert.strictEqual(abReversed.start, 13.6);
+assert.strictEqual(abReversed.end, 23.2);
+assert.strictEqual(abReversed.label, "Bars 6\u20139");
+var singleBarAb = Video.abLoopBounds({ start: 13.6, end: 16.0, bar: 6 }, { start: 13.6, end: 16.0, bar: 6 }, 180);
+assert.strictEqual(singleBarAb.label, "Bar 6");
 
 var noteLayout = {
   beats: 4,

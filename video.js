@@ -7,7 +7,7 @@
   if (typeof module === "object" && module && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.PianoVideo = api;
 })(function () {
-  var WANTED_RATES = [0.5, 0.75, 1];
+  var WANTED_RATES = [0.5, 0.75, 0.85, 1];
 
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
@@ -262,6 +262,8 @@
     var start;
     var end;
     var index = bar - 1;
+    var passNumber = 1;
+    var passCount = 1;
     if (Array.isArray(map.timeline) && map.timeline.length) {
       index = 0;
       var t;
@@ -272,6 +274,16 @@
       bar = map.timeline[index][0];
       start = map.timeline[index][1];
       end = index + 1 < map.timeline.length ? map.timeline[index + 1][1] : map.end;
+      passNumber = 0;
+      passCount = 0;
+      for (t = 0; t < map.timeline.length; t++) {
+        if (map.timeline[t][0] === bar) {
+          passCount += 1;
+          if (t <= index) passNumber += 1;
+        }
+      }
+      if (passNumber < 1) passNumber = 1;
+      if (passCount < 1) passCount = 1;
     } else if (Array.isArray(map.starts) && map.starts.length) {
       start = map.starts[bar - 1];
       end = bar < map.starts.length ? map.starts[bar] : map.end;
@@ -280,8 +292,143 @@
       end = start + map.secondsPerBar;
       if (isNum(map.end) && end > map.end) end = map.end;
     }
-    if (!isNum(start) || !isNum(end) || end <= start) return { bar: bar, start: time, end: time, index: index };
-    return { bar: bar, start: start, end: end, index: index };
+    if (!isNum(start) || !isNum(end) || end <= start) {
+      return { bar: bar, start: time, end: time, index: index, passNumber: passNumber, passCount: passCount };
+    }
+    return { bar: bar, start: start, end: end, index: index, passNumber: passNumber, passCount: passCount };
+  }
+
+  function barPasses(map, bar) {
+    if (!map || !isNum(bar) || bar < 1) return [];
+    var target = Math.round(bar);
+    var out = [];
+    if (Array.isArray(map.timeline) && map.timeline.length) {
+      var indices = [];
+      var t;
+      for (t = 0; t < map.timeline.length; t++) {
+        if (map.timeline[t][0] === target) indices.push(t);
+      }
+      var count = indices.length;
+      for (t = 0; t < count; t++) {
+        var idx = indices[t];
+        var start = map.timeline[idx][1];
+        var end = idx + 1 < map.timeline.length ? map.timeline[idx + 1][1] : map.end;
+        if (!isNum(end) || end <= start) end = start;
+        out.push({ bar: target, start: start, end: end, index: idx, passNumber: t + 1, passCount: count });
+      }
+      return out;
+    }
+    if (Array.isArray(map.starts) && map.starts.length) {
+      if (target > map.starts.length) return [];
+      var s = map.starts[target - 1];
+      var e = target < map.starts.length ? map.starts[target] : map.end;
+      if (!isNum(e) || e <= s) e = s;
+      return [{ bar: target, start: s, end: e, index: target - 1, passNumber: 1, passCount: 1 }];
+    }
+    if (isNum(map.firstBarStart) && isNum(map.secondsPerBar) && map.secondsPerBar > 0) {
+      var st = map.firstBarStart + (target - 1) * map.secondsPerBar;
+      var en = st + map.secondsPerBar;
+      if (isNum(map.end) && en > map.end) en = map.end;
+      if (isNum(map.end) && st >= map.end) return [];
+      return [{ bar: target, start: st, end: en, index: target - 1, passNumber: 1, passCount: 1 }];
+    }
+    return [];
+  }
+
+  function barTimeBounds(map, bar, passNumber) {
+    var passes = barPasses(map, bar);
+    if (!passes.length) return null;
+    var want = isNum(passNumber) && passNumber >= 1 ? Math.round(passNumber) : 1;
+    if (want > passes.length) want = passes.length;
+    return passes[want - 1];
+  }
+
+  function linePasses(line, map, cue) {
+    var span = barSpan(line);
+    if (!span || !map) {
+      if (cue && isNum(cue.start)) {
+        return [{
+          start: cue.start,
+          end: isNum(cue.end) && cue.end > cue.start ? cue.end : cue.start,
+          passNumber: 1,
+          passCount: 1
+        }];
+      }
+      return [];
+    }
+    var firstPasses = barPasses(map, span.first);
+    if (!firstPasses.length) {
+      if (cue && isNum(cue.start)) {
+        return [{
+          start: cue.start,
+          end: isNum(cue.end) && cue.end > cue.start ? cue.end : cue.start,
+          passNumber: 1,
+          passCount: 1
+        }];
+      }
+      return [];
+    }
+    var out = [];
+    var i;
+    for (i = 0; i < firstPasses.length; i++) {
+      var startPass = firstPasses[i];
+      var endTime = startPass.end;
+      if (Array.isArray(map.timeline) && map.timeline.length) {
+        var idx = startPass.index;
+        while (idx < map.timeline.length) {
+          var b = map.timeline[idx][0];
+          if (b < span.first || b > span.last) break;
+          endTime = idx + 1 < map.timeline.length ? map.timeline[idx + 1][1] : (isNum(map.end) ? map.end : map.timeline[idx][1]);
+          idx += 1;
+        }
+      } else {
+        var lastBound = barTimeBounds(map, span.last, i + 1);
+        if (lastBound && lastBound.end > startPass.start) endTime = lastBound.end;
+      }
+      out.push({
+        start: startPass.start,
+        end: endTime > startPass.start ? endTime : startPass.end,
+        passNumber: i + 1,
+        passCount: firstPasses.length
+      });
+    }
+    return out;
+  }
+
+  function abLoopBounds(pointA, pointB, duration) {
+    if (!pointA || !pointB || !isNum(pointA.start) || !isNum(pointB.start)) return null;
+    var aStart = pointA.start;
+    var aEnd = isNum(pointA.end) && pointA.end > aStart ? pointA.end : aStart;
+    var bStart = pointB.start;
+    var bEnd = isNum(pointB.end) && pointB.end > bStart ? pointB.end : bStart;
+    var start = Math.min(aStart, bStart);
+    var end = Math.max(aEnd, bEnd);
+    if (isNum(duration) && duration > 0) {
+      start = clampTime(start, duration);
+      end = clampTime(end, duration);
+    }
+    if (end <= start + 0.05) return null;
+    var startBar = null;
+    var endBar = null;
+    if (isNum(pointA.bar) && isNum(pointB.bar)) {
+      startBar = Math.min(pointA.bar, pointB.bar);
+      endBar = Math.max(pointA.bar, pointB.bar);
+    } else if (isNum(pointA.bar)) {
+      startBar = pointA.bar;
+      endBar = pointA.bar;
+    } else if (isNum(pointB.bar)) {
+      startBar = pointB.bar;
+      endBar = pointB.bar;
+    }
+    var label = startBar && endBar
+      ? (startBar === endBar ? "Bar " + startBar : "Bars " + startBar + "\u2013" + endBar)
+      : formatClock(start) + "\u2013" + formatClock(end);
+    return { start: start, end: end, startBar: startBar, endBar: endBar, label: label };
+  }
+
+  function shouldAbLoop(ab, time) {
+    if (!ab || !isNum(ab.start) || !isNum(ab.end) || ab.end <= ab.start || !isNum(time)) return false;
+    return time >= ab.end - 0.05;
   }
 
   function beatOnsets(x0, x1, beats) {
@@ -492,18 +639,24 @@
     return null;
   }
 
+  function hasRate(list, target) {
+    var j;
+    for (j = 0; j < list.length; j++) {
+      if (Math.abs(Number(list[j]) - target) < 0.001) return true;
+    }
+    return false;
+  }
+
   function supportedRates(available) {
     var have = Array.isArray(available) ? available : [];
     if (!have.length) return [1];
     var out = [];
     var i;
-    var j;
+    var canInterpolate085 = hasRate(have, 0.75) && hasRate(have, 1);
     for (i = 0; i < WANTED_RATES.length; i++) {
-      for (j = 0; j < have.length; j++) {
-        if (Math.abs(Number(have[j]) - WANTED_RATES[i]) < 0.001) {
-          out.push(WANTED_RATES[i]);
-          break;
-        }
+      var rate = WANTED_RATES[i];
+      if (hasRate(have, rate) || (Math.abs(rate - 0.85) < 0.001 && canInterpolate085)) {
+        out.push(rate);
       }
     }
     return out.length ? out : [1];
@@ -535,6 +688,11 @@
     barSpan: barSpan,
     barAtTime: barAtTime,
     passAt: passAt,
+    barPasses: barPasses,
+    barTimeBounds: barTimeBounds,
+    linePasses: linePasses,
+    abLoopBounds: abLoopBounds,
+    shouldAbLoop: shouldAbLoop,
     placeNote: placeNote,
     columnsForLine: columnsForLine,
     followAt: followAt
