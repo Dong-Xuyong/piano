@@ -953,7 +953,7 @@
       activeLineIdx = spot.bar ? lines.length - 1 : 0;
       line = lines[activeLineIdx];
     }
-    var text = spot.bar ? "Bar " + spot.bar : "Before bar 1";
+    var text = spot.pickup ? "Pickup" : (spot.bar ? "Bar " + spot.bar : "Before bar 1");
     if (spot.note && spot.note.count) text += " \u00b7 note " + (spot.note.index + 1);
     if (line && line.bars) text += " \u00b7 Bars " + line.bars;
     var label = $("vp-bar-label");
@@ -1243,11 +1243,11 @@
   function install(opts) {
     onCatalog = opts && opts.onCatalog;
     bind();
-    var videos = fetch("data/videos.json?v=7", { cache: "no-store" }).then(function (res) {
+    var videos = fetch("data/videos.json?v=8", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return {};
       return res.json();
     }, function () { return {}; });
-    var layout = fetch("data/score-layout.json?v=1", { cache: "no-store" }).then(function (res) {
+    var layout = fetch("data/score-layout.json?v=2", { cache: "no-store" }).then(function (res) {
       if (!res.ok) return null;
       return res.json();
     }, function () { return null; });

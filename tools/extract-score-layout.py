@@ -29,10 +29,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-# River's first system is engraved with one extra barline on the tie into
-# the closing figure. The next system is numbered 5 and the app line is
-# bars 1-4, so that extra line is folded into the last declared bar.
-FOLD_LAST_EXTRA = {("river-flows-in-you", 1)}
+# River's first system opens with a two-note pickup before bar 1. The next
+# system is numbered 5 and the app line is bars 1-4, so the pickup measure
+# is stored separately and the four full measures keep the bar numbers.
+PICKUP_LEAD = {("river-flows-in-you", 1)}
 
 
 def peaks(frac, thr):
@@ -337,11 +337,14 @@ def analyze_line(gray, n_bars, piece_id, line_n):
     treble, bass, space = found
     h, w = gray.shape
     xs = repair_barlines(gap_centers(gray, treble, bass, space), n_bars, w, gray, treble, bass)
-    folded = False
-    if (piece_id, line_n) in FOLD_LAST_EXTRA and len(xs) == n_bars + 2:
-        xs = xs[:n_bars] + xs[n_bars + 1 :]
-        folded = True
+    pickup = None
+    if (piece_id, line_n) in PICKUP_LEAD and len(xs) == n_bars + 2:
+        pickup = [xs[0], xs[1]]
+        xs = xs[1:]
     heads = noteheads(gray, treble, bass, space)
+    pickup_heads = []
+    if pickup:
+        pickup_heads = [h for h in heads if pickup[0] + space * 0.35 < h[0] < pickup[1] - space * 0.2]
     if len(xs) >= 2:
         heads = drop_preface(heads, xs[0], space)
         heads = [h for h in heads if xs[0] - space < h[0] < xs[-1] + space]
@@ -351,7 +354,8 @@ def analyze_line(gray, n_bars, piece_id, line_n):
         "space": space,
         "barlines": xs,
         "heads": heads,
-        "folded": folded,
+        "pickup": pickup,
+        "pickupHeads": pickup_heads,
         "ok": len(xs) == n_bars + 1,
     }
 
@@ -385,7 +389,7 @@ def build(scores_dir, piano_path):
                 x0, x1 = bars_x[i], bars_x[i + 1]
                 inside = [hd[0] for hd in hit["heads"] if x0 + hit["space"] * 0.35 < hd[0] < x1 - hit["space"] * 0.2]
                 clustered = cluster_onsets(inside, hit["space"])
-                if i == 0:
+                if i == 0 and not hit["pickup"]:
                     clustered = trim_opening(clustered, x0, x1, hit["space"])
                 clustered = trim_meter_change(clustered, x0, x1, hit["space"])
                 onsets[str(bar)] = [frac(x, w) for x in clustered]
@@ -403,8 +407,14 @@ def build(scores_dir, piano_path):
                 "barlines": [frac(x, w) for x in bars_x],
                 "onsets": onsets,
             }
-            if hit["folded"]:
-                entry["foldedExtraBarline"] = True
+            if hit["pickup"]:
+                px0, px1 = hit["pickup"]
+                pickup_heads = [hd[0] for hd in hit["pickupHeads"]]
+                pickup_onsets = trim_opening(cluster_onsets(pickup_heads, hit["space"]), px0, px1, hit["space"])
+                entry["pickup"] = {
+                    "barlines": [frac(px0, w), frac(px1, w)],
+                    "onsets": [frac(x, w) for x in pickup_onsets],
+                }
             lines_out.append(entry)
             status = "ok" if hit["ok"] else "barlines %d/%d" % (len(bars_x), n_bars + 1)
             if empty:
