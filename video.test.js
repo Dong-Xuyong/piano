@@ -132,7 +132,7 @@ assert.strictEqual(piece.cues[1].label, "Bars 6-9");
 assert.strictEqual(piece.cues[1].start, 13.6);
 assert.strictEqual(piece.cues[1].end, 23.2);
 assert.strictEqual(piece.cues[0].start, 1.6);
-assert.strictEqual(piece.cues[14].end, 128.4);
+assert.strictEqual(piece.cues[14].end, 133);
 assert.deepStrictEqual(Video.loopBounds(piece.cues, 1, 200), { start: 13.6, end: 23.2 });
 assert.strictEqual(Video.entryFor(live, "missing-piece"), null);
 
@@ -157,6 +157,10 @@ assert.strictEqual(Video.followAt(comptineLines, grid, 1.62).lineIndex, 0);
 assert.strictEqual(Video.followAt(comptineLines, grid, 0).bar, null);
 assert.strictEqual(Video.followAt(comptineLines, grid, 121.3).bar, 51);
 assert.strictEqual(Video.followAt(comptineLines, grid, 121.3).lineIndex, 14);
+assert.strictEqual(grid.end, 133);
+assert.strictEqual(Video.followAt(comptineLines, grid, 130).bar, 53, "the final fermata stays on bar 53");
+assert.strictEqual(Video.followAt(comptineLines, grid, 132.9).bar, 53);
+assert.strictEqual(Video.followAt(comptineLines, grid, 133).bar, null);
 
 var measured = Video.columnsForLine({ bars: "6-9" }, {
   firstBarStart: 1.62,
@@ -178,6 +182,7 @@ assert.strictEqual(river.videoId, "O7-2q-7a7N8");
 assert.strictEqual(river.channel, "Atlantic Notes");
 assert.strictEqual(river.provisional, true);
 assert.strictEqual(river.bars.starts.length, 57);
+assert.strictEqual(river.bars.pickupStart, 4.92);
 assert.strictEqual(river.bars.end, 207);
 assert.strictEqual(Video.barAtTime(river.bars, 70), 18);
 assert.strictEqual(Video.barAtTime(river.bars, 67.42), 18);
@@ -407,7 +412,26 @@ for (ci = 0; ci < pieceIds.length; ci++) {
     }
   }
 }
-assert.strictEqual(scoreLayout.pieces["river-flows-in-you"].lines[0].foldedExtraBarline, true);
+var riverLine1 = scoreLayout.pieces["river-flows-in-you"].lines[0];
+assert.strictEqual(riverLine1.foldedExtraBarline, undefined);
+assert.deepStrictEqual(riverLine1.barlines, [0.1911, 0.4252, 0.592, 0.8253, 0.9921]);
+assert.deepStrictEqual(riverLine1.pickup.onsets, [0.1494, 0.1693]);
+assert.ok(riverLine1.onsets["1"].length >= 8, "bar 1 is the opening theme, not the two-note pickup");
+assert.ok(riverLine1.onsets["1"][0] > 0.2 && riverLine1.onsets["1"][0] < 0.23);
+var riverLayout = scoreLayout.pieces["river-flows-in-you"];
+var pickupSpot = Video.followAt(riverLines, river.bars, 5.2, riverLayout);
+assert.strictEqual(pickupSpot.pickup, true);
+assert.ok(pickupSpot.note.x < riverLine1.barlines[0], "pickup notes sit before bar 1");
+var themeSpot = Video.followAt(riverLines, river.bars, 5.83, riverLayout);
+assert.strictEqual(themeSpot.bar, 1);
+assert.strictEqual(themeSpot.note.x, riverLine1.onsets["1"][0], "bar 1 starts on the opening theme");
+assert.ok(themeSpot.note.x > riverLine1.barlines[0] && themeSpot.note.x < riverLine1.barlines[1]);
+var earlyTheme = Video.followAt(riverLines, river.bars, 6.2, riverLayout);
+assert.strictEqual(earlyTheme.bar, 1);
+assert.ok(earlyTheme.note.x >= riverLine1.onsets["1"][0] && earlyTheme.note.x < riverLine1.barlines[1]);
+var heldSpot = Video.followAt(riverLines, river.bars, 9.46, riverLayout);
+assert.strictEqual(heldSpot.bar, 2);
+assert.ok(heldSpot.note.x >= riverLine1.barlines[1] && heldSpot.note.x < riverLine1.barlines[2]);
 assert.strictEqual(scoreLayout.pieces["the-entertainer"].beats, 2);
 
 console.log("video.test.js ok");

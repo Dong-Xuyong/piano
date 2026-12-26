@@ -168,6 +168,8 @@
     if (rects) map.rects = rects;
     var end = Number(raw.end);
     if (isNum(end) && end > 0) map.end = end;
+    var pickupStart = Number(raw.pickupStart);
+    if (isNum(pickupStart) && pickupStart >= 0) map.pickupStart = pickupStart;
     if (!map.timeline && !map.starts && !isNum(map.firstBarStart)) return null;
     return map;
   }
@@ -182,7 +184,24 @@
     return { first: first, last: last };
   }
 
-  function barAtTime(map, time) {
+  function lastDeclaredBar(lines) {
+    var last = 0;
+    var list = Array.isArray(lines) ? lines : [];
+    var i;
+    for (i = 0; i < list.length; i++) {
+      var span = barSpan(list[i]);
+      if (span && span.last > last) last = span.last;
+    }
+    return last;
+  }
+
+  function clampBar(bar, lastBar) {
+    if (!bar) return null;
+    if (isNum(lastBar) && lastBar >= 1 && bar > lastBar) return Math.round(lastBar);
+    return bar;
+  }
+
+  function barAtTime(map, time, lastBar) {
     if (!map || !isNum(time)) return null;
     if (isNum(map.end) && time >= map.end) return null;
     if (Array.isArray(map.timeline) && map.timeline.length) {
@@ -193,7 +212,7 @@
         if (map.timeline[t][1] <= time + 0.001) bar = map.timeline[t][0];
         else break;
       }
-      return bar;
+      return clampBar(bar, lastBar);
     }
     if (Array.isArray(map.starts) && map.starts.length) {
       if (time + 0.001 < map.starts[0]) return null;
@@ -203,13 +222,13 @@
         if (map.starts[i] <= time + 0.001) found = i + 1;
         else break;
       }
-      return found;
+      return clampBar(found, lastBar);
     }
     if (!isNum(map.firstBarStart) || !isNum(map.secondsPerBar) || map.secondsPerBar <= 0) return null;
     if (time + 0.001 < map.firstBarStart) return null;
     var index = Math.floor((time - map.firstBarStart) / map.secondsPerBar + 1e-4);
     if (index < 0) index = 0;
-    return index + 1;
+    return clampBar(index + 1, lastBar);
   }
 
   function layoutLineFor(layout, line) {
@@ -256,8 +275,8 @@
   }
 
   // The pass that contains time, so a repeated bar starts its notes over.
-  function passAt(map, time) {
-    var bar = barAtTime(map, time);
+  function passAt(map, time, lastBar) {
+    var bar = barAtTime(map, time, lastBar);
     if (!bar) return null;
     var start;
     var end;
@@ -478,12 +497,83 @@
     };
   }
 
+  function firstBarStart(map) {
+    if (!map) return null;
+    if (Array.isArray(map.timeline) && map.timeline.length) return map.timeline[0][1];
+    if (Array.isArray(map.starts) && map.starts.length) return map.starts[0];
+    if (isNum(map.firstBarStart)) return map.firstBarStart;
+    return null;
+  }
+
+  function placePickup(layoutLine, start, end, time) {
+    if (!layoutLine || !layoutLine.pickup || !isNum(start) || !isNum(end) || end <= start) return null;
+    var marks = layoutLine.pickup.barlines;
+    var onsets = layoutLine.pickup.onsets;
+    if (!Array.isArray(marks) || marks.length < 2 || !Array.isArray(onsets) || !onsets.length) return null;
+    var x0 = marks[0];
+    var x1 = marks[1];
+    var p = (time - start) / (end - start);
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    var playhead = x0 + (x1 - x0) * p;
+    var index = 0;
+    var i;
+    for (i = 0; i < onsets.length; i++) {
+      if (onsets[i] <= playhead + 0.0001) index = i;
+      else break;
+    }
+    var top = isNum(layoutLine.staffTop) ? layoutLine.staffTop : 0.2;
+    var bottom = isNum(layoutLine.staffBottom) ? layoutLine.staffBottom : 0.9;
+    return {
+      bar: 0,
+      x: onsets[index],
+      playhead: playhead,
+      index: index,
+      x0: x0,
+      x1: x1,
+      count: onsets.length,
+      staffTop: top,
+      staffBottom: bottom,
+      head: isNum(layoutLine.head) ? layoutLine.head : 0.012
+    };
+  }
+
+  function followPickup(lines, map, time, layout) {
+    var start = firstBarStart(map);
+    if (!map || !isNum(map.pickupStart) || !isNum(start) || !isNum(time)) return null;
+    if (time + 0.001 < map.pickupStart || time + 0.001 >= start) return null;
+    var line = lines && lines[0];
+    var drawn = layoutLineFor(layout, line);
+    var note = placePickup(drawn, map.pickupStart, start, time);
+    if (!note) return null;
+    return {
+      bar: null,
+      pickup: true,
+      lineIndex: 0,
+      columns: [{
+        bar: 0,
+        x: note.x0,
+        y: note.staffTop,
+        w: note.x1 - note.x0,
+        h: note.staffBottom - note.staffTop,
+        placed: "layout"
+      }],
+      label: lineLabel(line),
+      note: note,
+      pass: { bar: 0, start: map.pickupStart, end: start, index: -1, passNumber: 1, passCount: 1 }
+    };
+  }
+
   function followAt(lines, map, time, layout) {
     var list = Array.isArray(lines) ? lines : [];
-    var pass = passAt(map, time);
+    var lastBar = lastDeclaredBar(list);
+    var pass = passAt(map, time, lastBar);
     var bar = pass ? pass.bar : null;
     var empty = { bar: bar, lineIndex: -1, columns: [], label: "", note: null, pass: pass };
-    if (!bar) return empty;
+    if (!bar) {
+      var pickup = followPickup(list, map, time, layout);
+      return pickup || empty;
+    }
     var i;
     for (i = 0; i < list.length; i++) {
       var span = barSpan(list[i]);
